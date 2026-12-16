@@ -369,6 +369,7 @@ class VodActivity : AppCompatActivity() {
             Toast.makeText(this, "Stream indisponível", Toast.LENGTH_SHORT).show()
             return
         }
+        findViewById<View>(R.id.nav_bar_root).visibility = View.GONE
         playerOverlay.visibility = View.VISIBLE
         controlsRoot.visibility = View.VISIBLE
         findViewById<TextView>(R.id.vp_top_title).text = title
@@ -386,6 +387,7 @@ class VodActivity : AppCompatActivity() {
         handler.removeCallbacks(progressTicker)
         player?.pause()
         playerOverlay.visibility = View.GONE
+        findViewById<View>(R.id.nav_bar_root).visibility = View.VISIBLE
         currentVod?.let { openDetail(it) }
     }
 

@@ -22,6 +22,9 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -64,6 +67,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var navBar: NavBarController
+    private lateinit var navBarRoot: View
     private var player: ExoPlayer? = null
     private var trackSelector: DefaultTrackSelector? = null
     private var bandwidthMeter: DefaultBandwidthMeter? = null
@@ -141,7 +145,8 @@ class MainActivity : AppCompatActivity() {
                 when {
                     qualityModal.visibility == View.VISIBLE -> qualityModal.visibility = View.GONE
                     liveGuidePanel.visibility == View.VISIBLE -> liveGuidePanel.visibility = View.GONE
-                    liveDrawer.visibility == View.VISIBLE -> liveDrawer.visibility = View.GONE
+                    activeTab == NavTabId.LIVE && liveDrawer.visibility != View.VISIBLE -> openLiveDrawerOverlay()
+                    liveDrawer.visibility == View.VISIBLE -> switchTab(NavTabId.HOME)
                     activeTab != NavTabId.HOME -> switchTab(NavTabId.HOME)
                     else -> showExitConfirm()
                 }
@@ -178,6 +183,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindViews() {
+        navBarRoot = findViewById(R.id.nav_bar_root)
         playerView = findViewById(R.id.live_player_view)
         playerView.useController = false
         radioCover = findViewById(R.id.radio_cover)
@@ -203,11 +209,9 @@ class MainActivity : AppCompatActivity() {
         playerView.setOnClickListener {
             if (activeTab == NavTabId.LIVE) {
                 if (liveDrawer.visibility == View.VISIBLE) {
-                    liveDrawer.visibility = View.GONE
-                    liveGuidePanel.visibility = View.GONE
+                    enterLiveFullscreen()
                 } else {
-                    liveDrawer.visibility = View.VISIBLE
-                    showOsd()
+                    openLiveDrawerOverlay()
                 }
             }
         }
@@ -333,7 +337,7 @@ class MainActivity : AppCompatActivity() {
         if (!channelId.isNullOrBlank()) {
             val ch = DataRepository.channels.firstOrNull { it.id == channelId }
             if (ch != null) {
-                switchTab(NavTabId.LIVE)
+                switchTab(NavTabId.LIVE, openDrawer = false)
                 playChannel(ch)
                 return
             }
@@ -343,15 +347,17 @@ class MainActivity : AppCompatActivity() {
         switchTab(target)
     }
 
-    private fun switchTab(tab: NavTabId) {
+    private fun switchTab(tab: NavTabId, openDrawer: Boolean = true) {
         activeTab = tab
         navBar.setActiveTab(tab)
         qualityModal.visibility = View.GONE
 
         when (tab) {
             NavTabId.HOME -> {
+                navBarRoot.visibility = View.VISIBLE
                 homeScroll.visibility = View.VISIBLE
                 liveDrawer.visibility = View.GONE
+                liveGuidePanel.visibility = View.GONE
                 liveOsd.visibility = View.GONE
                 sportsPanel.visibility = View.GONE
                 statusOverlay.visibility = View.GONE
@@ -362,24 +368,29 @@ class MainActivity : AppCompatActivity() {
             NavTabId.LIVE -> {
                 homeScroll.visibility = View.GONE
                 sportsPanel.visibility = View.GONE
-                liveDrawer.visibility = View.VISIBLE
-                if (currentChannel == null) {
-                    val last = SessionStore.lastChannelId?.let { id ->
-                        DataRepository.channels.firstOrNull { it.id == id }
+                if (openDrawer) {
+                    openLiveDrawerOverlay()
+                    if (currentChannel == null) {
+                        val last = SessionStore.lastChannelId?.let { id ->
+                            DataRepository.channels.firstOrNull { it.id == id }
+                        }
+                        val first = last ?: DataRepository.channels.firstOrNull { !it.isAdult }
+                        if (first != null) playChannel(first, enterFullscreen = false)
+                    } else {
+                        currentChannel?.let {
+                            if (player?.isPlaying != true) PlayerHelper.playUrl(player!!, currentStreamUrl.ifBlank { it.streamUrl })
+                        }
                     }
-                    val first = last ?: DataRepository.channels.firstOrNull { !it.isAdult }
-                    if (first != null) playChannel(first)
                 } else {
-                    currentChannel?.let {
-                        if (player?.isPlaying != true) PlayerHelper.playUrl(player!!, currentStreamUrl.ifBlank { it.streamUrl })
-                    }
-                    showOsd()
+                    enterLiveFullscreen()
                 }
                 refreshChannelList()
             }
             NavTabId.SPORTS -> {
+                navBarRoot.visibility = View.VISIBLE
                 homeScroll.visibility = View.GONE
                 liveDrawer.visibility = View.GONE
+                liveGuidePanel.visibility = View.GONE
                 liveOsd.visibility = View.GONE
                 statusOverlay.visibility = View.GONE
                 sportsPanel.visibility = View.VISIBLE
@@ -388,6 +399,23 @@ class MainActivity : AppCompatActivity() {
             }
             else -> Unit
         }
+    }
+
+    private fun enterLiveFullscreen() {
+        liveDrawer.visibility = View.GONE
+        liveGuidePanel.visibility = View.GONE
+        navBarRoot.visibility = View.GONE
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+        playerView.requestFocus()
+    }
+
+    private fun openLiveDrawerOverlay() {
+        navBarRoot.visibility = View.VISIBLE
+        liveDrawer.visibility = View.VISIBLE
+        showOsd()
+        chanRv.requestFocus()
     }
 
     // region HOME
@@ -418,7 +446,7 @@ class MainActivity : AppCompatActivity() {
             heroMeta.text = heroCh.categoryName
             heroDesc.text = heroCh.currentShow
             findViewById<View>(R.id.hero_watch_btn).setOnClickListener {
-                switchTab(NavTabId.LIVE)
+                switchTab(NavTabId.LIVE, openDrawer = false)
                 playChannel(heroCh)
             }
         }
@@ -434,7 +462,7 @@ class MainActivity : AppCompatActivity() {
                 rv.adapter = ContinueRowAdapter(cw) { item ->
                     if (item.isChannel) {
                         DataRepository.channels.firstOrNull { it.id == item.id }?.let { ch ->
-                            switchTab(NavTabId.LIVE)
+                            switchTab(NavTabId.LIVE, openDrawer = false)
                             playChannel(ch)
                         }
                     } else {
@@ -451,7 +479,7 @@ class MainActivity : AppCompatActivity() {
         if (liveChs.isNotEmpty()) {
             addHomeRow("Canais ao Vivo") { rv ->
                 rv.adapter = HomeChannelRowAdapter(liveChs) { ch ->
-                    switchTab(NavTabId.LIVE)
+                    switchTab(NavTabId.LIVE, openDrawer = false)
                     playChannel(ch)
                 }
             }
@@ -546,8 +574,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 playChannel(ch)
             }
-            liveGuidePanel.visibility = View.GONE
-            liveDrawer.visibility = View.GONE
+            enterLiveFullscreen()
         }
         guideRv.adapter = guideAdapter
 
@@ -574,13 +601,17 @@ class MainActivity : AppCompatActivity() {
         chanAdapter.update(filtered, currentChannel?.id)
     }
 
-    private fun playChannel(ch: Channel) {
+    private fun playChannel(ch: Channel, enterFullscreen: Boolean = true) {
         currentChannel = ch
         hasRenderedFrameForChannel = false
         recentStallTimestamps.clear()
         failedUrlsForChannel.clear()
         consecutiveDowngradeVotes = 0
         consecutiveUpgradeVotes = 0
+
+        if (enterFullscreen) {
+            enterLiveFullscreen()
+        }
 
         selectedQualityMode = SessionStore.getChannelQualityPref(ch.id)
         val snapshot = networkMonitor.evaluate(bandwidthMeter?.bitrateEstimate ?: -1L)
@@ -888,9 +919,7 @@ class MainActivity : AppCompatActivity() {
                         openQualitySelector()
                         return true
                     }
-                    liveDrawer.visibility = View.VISIBLE
-                    showOsd()
-                    chanRv.requestFocus()
+                    openLiveDrawerOverlay()
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_UP -> {
@@ -932,7 +961,7 @@ class MainActivity : AppCompatActivity() {
             val ch = DataRepository.channels.firstOrNull { it.id == game.channelId }
                 ?: DataRepository.channels.firstOrNull { it.categoryId == "esportes" }
             if (ch != null) {
-                switchTab(NavTabId.LIVE)
+                switchTab(NavTabId.LIVE, openDrawer = false)
                 playChannel(ch)
             } else {
                 Toast.makeText(this, "Canal não encontrado", Toast.LENGTH_SHORT).show()

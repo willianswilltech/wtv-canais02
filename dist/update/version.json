@@ -1,8 +1,8 @@
 {
-  "versionCode": 126,
-  "versionName": "2.4.16",
-  "apkUrl": "https://raw.githubusercontent.com/willianswilltech/wtv-canais02/main/dist/update/WTV-CANAIS-v2.4.16.apk",
-  "notes": "Atualização do aplicativo WTV Canais com melhorias e correções.",
+  "versionCode": 127,
+  "versionName": "2.4.17",
+  "apkUrl": "https://raw.githubusercontent.com/willianswilltech/wtv-canais02/main/dist/update/WTV-CANAIS-v2.4.17.apk",
+  "notes": "Tela cheia ao escolher canal ocultando aba superior e categorias",
   "mandatory": false,
-  "sha256": "2f097154b88c58f353bff8b65a936d13d57c983f9836ce98a456c1166a69414b"
+  "sha256": "ba1b79a3f8bbb9f14fa7bf210fcfd1bc87c2c00b75ce75deef4ba667c714f974"
 }
