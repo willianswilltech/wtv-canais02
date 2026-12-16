@@ -19,6 +19,7 @@ import com.wtv.canais.data.UpdateCheckResult
 import com.wtv.canais.model.SourceMode
 import com.wtv.canais.profiles.ProfileGateActivity
 import com.wtv.canais.ui.AppUpdateDialog
+import com.wtv.canais.ui.MacReceiveDialog
 import kotlinx.coroutines.launch
 
 class SettingsActivity : AppCompatActivity() {
@@ -42,6 +43,18 @@ class SettingsActivity : AppCompatActivity() {
             title = "Fonte atual: ${sourceLabel(SessionStore.sourceMode)}",
             subtitle = "Configurar lista M3U (URL ou texto), servidor Xtream Codes ou Modo Demo."
         ) { showSourceDialog() }
+
+        addSettingRow(
+            title = "Enviar lista por Código MAC (${SessionStore.deviceMacCode})",
+            subtitle = "Envie sua lista M3U pelo celular (QR Code / Wi-Fi) ou busque na nuvem pelo MAC."
+        ) {
+            MacReceiveDialog.show(this) { renderItems() }
+        }
+
+        addSettingRow(
+            title = "URL do servidor MAC (nuvem)",
+            subtitle = SessionStore.macApiUrlTemplate.ifBlank { "Não configurada (use {MAC} para o MAC sem pontos)." }
+        ) { showMacServerUrlDialog() }
 
         addSettingRow(
             title = "Nome da marca: ${SessionStore.brandName}",
@@ -198,6 +211,26 @@ class SettingsActivity : AppCompatActivity() {
         row.addView(t)
         row.addView(s)
         container.addView(row)
+    }
+
+    private fun showMacServerUrlDialog() {
+        val input = EditText(this).apply {
+            hint = "https://seu-dominio.com/mac/{MAC}.json"
+            setText(SessionStore.macApiUrlTemplate)
+            setTextColor(getColor(R.color.text))
+            setBackgroundResource(R.drawable.bg_search)
+            setPadding(24, 18, 24, 18)
+        }
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("URL de busca por MAC")
+            .setView(input)
+            .setPositiveButton("Salvar") { _, _ ->
+                SessionStore.macApiUrlTemplate = input.text.toString().trim()
+                renderItems()
+                Toast.makeText(this, "URL de busca por MAC salva!", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun showUpdateUrlDialog() {

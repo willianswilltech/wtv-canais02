@@ -25,58 +25,301 @@
             android:layout_height="wrap_content"
             android:gravity="center"
             android:orientation="vertical"
-            android:paddingLeft="40dp"
-            android:paddingTop="32dp"
-            android:paddingRight="40dp"
-            android:paddingBottom="32dp">
+            android:paddingLeft="32dp"
+            android:paddingTop="20dp"
+            android:paddingRight="32dp"
+            android:paddingBottom="20dp">
 
             <TextView
                 android:id="@+id/act_brand"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
                 android:fontFamily="@font/poppins_bold"
-                android:letterSpacing="0.03"
+                android:letterSpacing="0.04"
                 android:text="@string/app_name"
                 android:textColor="@color/text"
-                android:textSize="32sp"
+                android:textSize="26sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/act_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
                 android:fontFamily="@font/poppins_bold"
                 android:gravity="center"
-                android:letterSpacing="0.02"
-                android:text="Ative seu acesso"
+                android:text="Adicione sua Lista M3U para começar"
                 android:textColor="@color/text"
-                android:textSize="36sp"
+                android:textSize="28sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/act_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:alpha="0.92"
+                android:layout_marginTop="4dp"
                 android:gravity="center"
-                android:text="Digite seu código, entre com sua lista ou acesse o modo demo."
-                android:textColor="@color/text"
-                android:textSize="16sp" />
+                android:text="Cole sua lista M3U direto aqui ou envie pelo Código MAC deste aparelho."
+                android:textColor="@color/muted"
+                android:textSize="14sp" />
+
+            <!-- Primary Highlight Cards: M3U + Enviar por Código MAC -->
+            <LinearLayout
+                android:id="@+id/act_spotlight_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <!-- Card 1: Lista M3U em Destaque -->
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="10dp"
+                    android:layout_weight="1.15"
+                    android:background="@drawable/bg_modal_card"
+                    android:orientation="vertical"
+                    android:padding="20dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_badge"
+                        android:paddingLeft="10dp"
+                        android:paddingTop="3dp"
+                        android:paddingRight="10dp"
+                        android:paddingBottom="3dp"
+                        android:text="LISTA M3U · PRINCIPAL"
+                        android:textColor="@color/text"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:fontFamily="@font/poppins_bold"
+                        android:text="Colocar Link da Lista M3U"
+                        android:textColor="@color/text"
+                        android:textSize="19sp"
+                        android:textStyle="bold" />
+
+                    <EditText
+                        android:id="@+id/act_m3u_url_input"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_search"
+                        android:hint="https://servidor.com/lista.m3u"
+                        android:imeOptions="actionDone"
+                        android:inputType="textUri"
+                        android:padding="13dp"
+                        android:singleLine="true"
+                        android:textColor="@color/text"
+                        android:textColorHint="#88A0A8B8"
+                        android:textSize="14.5sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/act_m3u_load_btn"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_primary"
+                            android:focusable="true"
+                            android:text="Carregar Lista M3U"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFFFF"
+                            android:textSize="14.5sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/act_m3u_paste_btn"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:background="@drawable/bg_btn_ghost"
+                            android:focusable="true"
+                            android:paddingLeft="14dp"
+                            android:paddingRight="14dp"
+                            android:text="Colar Texto"
+                            android:textAllCaps="false"
+                            android:textColor="@color/text"
+                            android:textSize="13.5sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Card 2: Enviar por Código MAC -->
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_modal_card"
+                    android:orientation="vertical"
+                    android:padding="20dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_badge"
+                        android:paddingLeft="10dp"
+                        android:paddingTop="3dp"
+                        android:paddingRight="10dp"
+                        android:paddingBottom="3dp"
+                        android:text="ENVIO POR CÓDIGO MAC"
+                        android:textColor="@color/text"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="Código MAC deste aparelho (toque para copiar):"
+                        android:textColor="@color/muted"
+                        android:textSize="12.5sp" />
+
+                    <TextView
+                        android:id="@+id/act_mac_code_value"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_search"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="@font/roboto_medium_numbers"
+                        android:gravity="center"
+                        android:letterSpacing="0.08"
+                        android:padding="11dp"
+                        android:text="00:00:00:00:00:00"
+                        android:textColor="#FFFF6B8B"
+                        android:textSize="19sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/act_mac_wifi_btn"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_btn_primary"
+                        android:focusable="true"
+                        android:text="Enviar Lista por MAC (QR / Wi-Fi)"
+                        android:textAllCaps="false"
+                        android:textColor="#FFFFFFFF"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/act_mac_cloud_btn"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_btn_ghost"
+                        android:focusable="true"
+                        android:text="Buscar Lista do MAC na Nuvem"
+                        android:textAllCaps="false"
+                        android:textColor="@color/text"
+                        android:textSize="13.5sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Collapsible Xtream / Activation Code Panels -->
+            <LinearLayout
+                android:id="@+id/act_user_group"
+                android:layout_width="420dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_modal_card"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:visibility="gone">
+
+                <EditText
+                    android:id="@+id/act_server_input"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_search"
+                    android:gravity="center"
+                    android:hint="Servidor Xtream (http://...)"
+                    android:imeOptions="actionNext"
+                    android:inputType="textUri"
+                    android:padding="12dp"
+                    android:singleLine="true"
+                    android:textColor="@color/text"
+                    android:textColorHint="#77778888"
+                    android:textSize="15sp" />
+
+                <EditText
+                    android:id="@+id/act_user_input"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_search"
+                    android:gravity="center"
+                    android:hint="Usuário"
+                    android:imeOptions="actionNext"
+                    android:inputType="textNoSuggestions"
+                    android:maxLength="64"
+                    android:padding="12dp"
+                    android:singleLine="true"
+                    android:textColor="@color/text"
+                    android:textColorHint="#77778888"
+                    android:textSize="15sp" />
+
+                <EditText
+                    android:id="@+id/act_pass_input"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_search"
+                    android:gravity="center"
+                    android:hint="Senha"
+                    android:imeOptions="actionDone"
+                    android:inputType="textPassword"
+                    android:maxLength="128"
+                    android:padding="12dp"
+                    android:singleLine="true"
+                    android:textColor="@color/text"
+                    android:textColorHint="#77778888"
+                    android:textSize="15sp" />
+
+                <Button
+                    android:id="@+id/act_login_btn"
+                    android:layout_width="220dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_btn_primary"
+                    android:focusable="true"
+                    android:text="Entrar com Xtream"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/act_code_group"
-                android:layout_width="wrap_content"
+                android:layout_width="400dp"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_modal_card"
                 android:gravity="center"
-                android:orientation="vertical">
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:visibility="gone">
 
                 <EditText
                     android:id="@+id/act_code_input"
-                    android:layout_width="360dp"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="22dp"
                     android:background="@drawable/bg_search"
                     android:digits="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-"
                     android:gravity="center"
@@ -84,107 +327,36 @@
                     android:inputType="textCapCharacters"
                     android:letterSpacing="0.14"
                     android:maxLength="19"
-                    android:padding="15dp"
+                    android:padding="13dp"
                     android:textColor="@color/text"
                     android:textColorHint="#77778888"
-                    android:textSize="20sp" />
+                    android:textSize="17sp" />
 
                 <Button
                     android:id="@+id/act_activate_btn"
-                    android:layout_width="240dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:background="@drawable/bg_btn_primary"
-                    android:focusable="true"
-                    android:text="Ativar"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/act_user_group"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <EditText
-                    android:id="@+id/act_server_input"
-                    android:layout_width="380dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="18dp"
-                    android:background="@drawable/bg_search"
-                    android:gravity="center"
-                    android:hint="Servidor Xtream ou URL M3U (opcional)"
-                    android:imeOptions="actionNext"
-                    android:inputType="textUri"
-                    android:padding="14dp"
-                    android:singleLine="true"
-                    android:textColor="@color/text"
-                    android:textColorHint="#77778888"
-                    android:textSize="16sp" />
-
-                <EditText
-                    android:id="@+id/act_user_input"
-                    android:layout_width="380dp"
+                    android:layout_width="220dp"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_search"
-                    android:gravity="center"
-                    android:hint="Usuário"
-                    android:imeOptions="actionNext"
-                    android:inputType="textNoSuggestions"
-                    android:maxLength="64"
-                    android:padding="14dp"
-                    android:singleLine="true"
-                    android:textColor="@color/text"
-                    android:textColorHint="#77778888"
-                    android:textSize="18sp" />
-
-                <EditText
-                    android:id="@+id/act_pass_input"
-                    android:layout_width="380dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_search"
-                    android:gravity="center"
-                    android:hint="Senha"
-                    android:imeOptions="actionDone"
-                    android:inputType="textPassword"
-                    android:maxLength="128"
-                    android:padding="14dp"
-                    android:singleLine="true"
-                    android:textColor="@color/text"
-                    android:textColorHint="#77778888"
-                    android:textSize="18sp" />
-
-                <Button
-                    android:id="@+id/act_login_btn"
-                    android:layout_width="240dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
                     android:background="@drawable/bg_btn_primary"
                     android:focusable="true"
-                    android:text="Entrar"
+                    android:text="Ativar Código"
                     android:textAllCaps="false"
                     android:textColor="#FFFFFFFF"
-                    android:textSize="16sp"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
             <TextView
                 android:id="@+id/act_error"
-                android:layout_width="380dp"
+                android:layout_width="520dp"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="8dp"
                 android:gravity="center"
                 android:textColor="#FFFF6B7A"
                 android:textSize="13.5sp"
                 android:visibility="gone" />
 
+            <!-- Secondary Actions -->
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -193,51 +365,63 @@
                 android:orientation="horizontal">
 
                 <TextView
-                    android:id="@+id/act_toggle_mode"
+                    android:id="@+id/act_toggle_xtream"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:background="@drawable/item_focus_bg"
                     android:focusable="true"
                     android:padding="10dp"
-                    android:text="Possui usuário e senha? Clique aqui"
+                    android:text="Entrar com Xtream"
                     android:textColor="@color/muted"
-                    android:textSize="14sp" />
+                    android:textSize="13.5sp" />
+
+                <TextView
+                    android:id="@+id/act_toggle_code"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/item_focus_bg"
+                    android:focusable="true"
+                    android:padding="10dp"
+                    android:text="Código de Ativação"
+                    android:textColor="@color/muted"
+                    android:textSize="13.5sp" />
 
                 <TextView
                     android:id="@+id/act_demo_btn"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="14dp"
+                    android:layout_marginStart="10dp"
                     android:background="@drawable/bg_btn_ghost"
                     android:focusable="true"
-                    android:paddingLeft="16dp"
-                    android:paddingTop="10dp"
-                    android:paddingRight="16dp"
-                    android:paddingBottom="10dp"
-                    android:text="Entrar em Modo Demo"
+                    android:paddingLeft="14dp"
+                    android:paddingTop="9dp"
+                    android:paddingRight="14dp"
+                    android:paddingBottom="9dp"
+                    android:text="Testar Modo Demo"
                     android:textColor="@color/text"
-                    android:textSize="14sp"
+                    android:textSize="13.5sp"
                     android:textStyle="bold" />
-            </LinearLayout>
 
-            <TextView
-                android:id="@+id/act_exit_btn"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/item_focus_bg"
-                android:focusable="true"
-                android:padding="10dp"
-                android:text="Sair"
-                android:textColor="@color/muted"
-                android:textSize="14sp" />
+                <TextView
+                    android:id="@+id/act_exit_btn"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/item_focus_bg"
+                    android:focusable="true"
+                    android:padding="10dp"
+                    android:text="Sair"
+                    android:textColor="@color/muted"
+                    android:textSize="13.5sp" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/act_device_info"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:alpha="0.7"
+                android:layout_marginTop="8dp"
+                android:alpha="0.75"
                 android:focusable="false"
                 android:textColor="@color/muted"
                 android:textSize="12sp" />

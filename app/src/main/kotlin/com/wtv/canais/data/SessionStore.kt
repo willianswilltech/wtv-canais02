@@ -25,6 +25,9 @@ object SessionStore {
             saveProfiles(defaults)
             setActiveProfileId("p1")
         }
+        if (!prefs.contains("device_mac_code")) {
+            prefs.edit().putString("device_mac_code", DeviceMacHelper.resolveOrGenerateDeviceMac(context)).apply()
+        }
     }
 
     var brandName: String
@@ -36,8 +39,42 @@ object SessionStore {
         set(v) = prefs.edit().putString("plan_label", v).apply()
 
     var isActivated: Boolean
-        get() = prefs.getBoolean("is_activated", true)
+        get() = prefs.getBoolean("is_activated", false)
         set(v) = prefs.edit().putBoolean("is_activated", v).apply()
+
+    val deviceMacCode: String
+        get() = prefs.getString("device_mac_code", "02:00:00:00:00:01") ?: "02:00:00:00:00:01"
+
+    var macApiUrlTemplate: String
+        get() {
+            val saved = prefs.getString("mac_api_url_template", null)
+            return if (!saved.isNullOrBlank()) saved else BuildConfig.DEFAULT_MAC_API_URL
+        }
+        set(v) = prefs.edit().putString("mac_api_url_template", v.trim()).apply()
+
+    fun applyMacPayload(payload: MacIncomingPayload) {
+        if (payload.brandName.isNotBlank()) {
+            brandName = payload.brandName
+        }
+        when {
+            payload.m3uUrl.isNotBlank() -> {
+                m3uUrl = payload.m3uUrl
+                sourceMode = SourceMode.M3U_URL
+            }
+            payload.m3uText.isNotBlank() -> {
+                m3uText = payload.m3uText
+                sourceMode = SourceMode.M3U_TEXT
+            }
+            payload.xtreamServer.isNotBlank() && payload.xtreamUser.isNotBlank() -> {
+                xtreamServer = payload.xtreamServer
+                xtreamUser = payload.xtreamUser
+                xtreamPass = payload.xtreamPass
+                sourceMode = SourceMode.XTREAM
+            }
+        }
+        planLabel = "VIP"
+        isActivated = true
+    }
 
     var activationCode: String
         get() = prefs.getString("activation_code", "DEMO-WTV-2026") ?: ""

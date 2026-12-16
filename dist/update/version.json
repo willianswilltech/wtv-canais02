@@ -1,8 +1,8 @@
 {
-  "versionCode": 127,
-  "versionName": "2.4.17",
-  "apkUrl": "https://raw.githubusercontent.com/willianswilltech/wtv-canais02/main/dist/update/WTV-CANAIS-v2.4.17.apk",
-  "notes": "Tela cheia ao escolher canal ocultando aba superior e categorias",
+  "versionCode": 128,
+  "versionName": "2.4.18",
+  "apkUrl": "https://raw.githubusercontent.com/willianswilltech/wtv-canais02/main/dist/update/WTV-CANAIS-v2.4.18.apk",
+  "notes": "Destaque para lista M3U na primeira instalacao e envio de lista por codigo MAC",
   "mandatory": false,
-  "sha256": "ba1b79a3f8bbb9f14fa7bf210fcfd1bc87c2c00b75ce75deef4ba667c714f974"
+  "sha256": "eef3b3432e1fbd5907de36887bb769a629b71c82c0cfb12c9f3ff55355668b39"
 }

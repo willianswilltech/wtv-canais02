@@ -11,7 +11,9 @@ android {
   val wtvVersionCode = (project.findProperty("WTV_VERSION_CODE") as? String)?.toIntOrNull() ?: 126
   val wtvVersionName = (project.findProperty("WTV_VERSION_NAME") as? String)?.trim().takeUnless { it.isNullOrEmpty() } ?: "2.4.16"
   val wtvUpdateUrl = ((project.findProperty("WTV_UPDATE_URL") as? String) ?: "").trim()
+  val wtvMacApiUrl = ((project.findProperty("WTV_MAC_API_URL") as? String) ?: "").trim()
   val escapedUpdateUrl = wtvUpdateUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+  val escapedMacApiUrl = wtvMacApiUrl.replace("\\", "\\\\").replace("\"", "\\\"")
 
   defaultConfig {
     applicationId = "com.wtv.canais"
@@ -20,6 +22,7 @@ android {
     versionCode = wtvVersionCode
     versionName = wtvVersionName
     buildConfigField("String", "DEFAULT_UPDATE_URL", "\"$escapedUpdateUrl\"")
+    buildConfigField("String", "DEFAULT_MAC_API_URL", "\"$escapedMacApiUrl\"")
   }
 
   buildTypes {
@@ -65,6 +68,7 @@ dependencies {
   implementation(libs.okhttp)
   implementation(libs.glide)
   implementation(libs.kotlinx.coroutines.android)
+  implementation(libs.zxing.core)
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
@@ -76,8 +80,8 @@ tasks.register("publishUpdate") {
   description = "Gera o APK e o manifesto version.json em dist/update/ para atualização automática OTA."
   dependsOn("assembleDebug")
 
-  val vCode = (project.findProperty("WTV_VERSION_CODE") as? String)?.toIntOrNull() ?: 126
-  val vName = (project.findProperty("WTV_VERSION_NAME") as? String)?.trim().takeUnless { it.isNullOrEmpty() } ?: "2.4.16"
+  val vCode = (project.findProperty("WTV_VERSION_CODE") as? String)?.toIntOrNull() ?: 128
+  val vName = (project.findProperty("WTV_VERSION_NAME") as? String)?.trim().takeUnless { it.isNullOrEmpty() } ?: "2.4.18"
   val rawUpdateUrl = ((project.findProperty("WTV_UPDATE_URL") as? String) ?: "").trim()
   val customBase = ((project.findProperty("WTV_BASE_URL") as? String) ?: "").trim()
   val notesText = ((project.findProperty("WTV_UPDATE_NOTES") as? String) ?: "Atualização do aplicativo WTV Canais com melhorias e correções.").trim()
