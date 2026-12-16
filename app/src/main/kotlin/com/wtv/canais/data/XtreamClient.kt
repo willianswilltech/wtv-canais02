@@ -14,8 +14,13 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.GZIPInputStream
 
 data class XtreamCatalogResult(
     val categories: List<Category>,
@@ -133,15 +138,15 @@ object XtreamClient {
                     id = "xt_$sid",
                     number = o.optInt("num", i + 1),
                     name = name,
-                    logoUrl = o.optString("stream_icon"),
+                    logoUrl = optCleanString(o, "stream_icon"),
                     categoryId = "xt_cat_$catId",
                     categoryName = catName,
                     streamUrl = "$base/live/$user/$pass/$sid.m3u8",
                     backupUrls = listOf("TS Direct" to "$base/live/$user/$pass/$sid.ts"),
-                    epgId = o.optString("epg_channel_id", sid),
+                    epgId = optCleanString(o, "epg_channel_id").ifBlank { sid },
                     isAdult = isAdult,
-                    currentShow = "Programação ao vivo",
-                    nextShow = "Acompanhe a grade ao vivo"
+                    currentShow = "",
+                    nextShow = ""
                 )
             )
             if ((i + 1) % 250 == 0) {
@@ -276,31 +281,130 @@ object XtreamClient {
     fun fetchShortEpg(server: String, user: String, pass: String, streamId: String): List<EpgProgram> {
         val rawId = streamId.removePrefix("xt_")
         val base = server.trimEnd('/')
-        val json = JSONObject(getString("$base/player_api.php?username=$user&password=$pass&action=get_short_epg&stream_id=$rawId&limit=12"))
-        val arr = json.optJSONArray("epg_listings") ?: return emptyList()
-        val list = mutableListOf<EpgProgram>()
+        val json = JSONObject(getString("$base/player_api.php?username=$user&password=$pass&action=get_short_epg&stream_id=$rawId&limit=24"))
+        return parseEpgListings(json.optJSONArray("epg_listings"), streamId)
+    }
+
+    fun fetchSimpleDataTable(server: String, user: String, pass: String, streamId: String): List<EpgProgram> {
+        val rawId = streamId.removePrefix("xt_")
+        val base = server.trimEnd('/')
+        val json = JSONObject(getString("$base/player_api.php?username=$user&password=$pass&action=get_simple_data_table&stream_id=$rawId"))
+        return parseEpgListings(json.optJSONArray("epg_listings"), streamId)
+    }
+
+    fun fetchXmltv(xmlUrl: String): XmltvIndex {
+        val req = Request.Builder().url(xmlUrl).header("User-Agent", "WTVCanais/2.4.21").build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+            val body = resp.body ?: return XmltvIndex(emptyMap(), emptyMap())
+            val now = System.currentTimeMillis()
+            val minEndMs = now - 12L * 3600_000L
+            val maxStartMs = now + 48L * 3600_000L
+            BufferedInputStream(body.byteStream(), 32 * 1024).use { bis ->
+                bis.mark(4)
+                val b0 = bis.read()
+                val b1 = bis.read()
+                bis.reset()
+                val isGzip = (b0 == 0x1F && b1 == 0x8B) || xmlUrl.lowercase(Locale.ROOT).endsWith(".gz")
+                val stream = if (isGzip) GZIPInputStream(bis) else bis
+                return XmltvParser.parseStream(stream, minEndMs, maxStartMs)
+            }
+        }
+    }
+
+    fun parseEpgListings(arr: JSONArray?, channelId: String): List<EpgProgram> {
+        if (arr == null) return emptyList()
+        val list = ArrayList<EpgProgram>(arr.length())
         for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            val titleRaw = o.optString("title")
-            val descRaw = o.optString("description")
-            val title = runCatching { String(Base64.decode(titleRaw, Base64.DEFAULT)) }.getOrDefault(titleRaw)
-            val desc = runCatching { String(Base64.decode(descRaw, Base64.DEFAULT)) }.getOrDefault(descRaw)
-            val startSec = o.optLong("start_timestamp", 0L)
-            val stopSec = o.optLong("stop_timestamp", 0L)
-            if (startSec > 0 && stopSec > startSec) {
+            val o = arr.optJSONObject(i) ?: continue
+            val titleRaw = optCleanString(o, "title")
+            val descRaw = optCleanString(o, "description")
+            val title = decodeEpgText(titleRaw)
+            val desc = decodeEpgText(descRaw)
+            if (title.isBlank()) continue
+
+            var startMs = parseXtreamTimestamp(optCleanString(o, "start_timestamp"))
+            var stopMs = parseXtreamTimestamp(optCleanString(o, "stop_timestamp"))
+            if (startMs <= 0L) startMs = parseXtreamDateTime(optCleanString(o, "start"))
+            if (stopMs <= 0L) stopMs = parseXtreamDateTime(optCleanString(o, "end").ifBlank { optCleanString(o, "stop") })
+
+            if (startMs > 0L && stopMs > startMs) {
                 list.add(
                     EpgProgram(
-                        id = o.optString("id", "epg_$i"),
-                        channelId = streamId,
+                        id = optCleanString(o, "id").ifBlank { "epg_$i" },
+                        channelId = channelId,
                         title = title,
                         description = desc,
-                        startMs = startSec * 1000L,
-                        endMs = stopSec * 1000L
+                        startMs = startMs,
+                        endMs = stopMs
                     )
                 )
             }
         }
-        return list
+        return list.distinctBy { "${it.startMs}|${it.title}" }.sortedBy { it.startMs }
+    }
+
+    private fun optCleanString(o: JSONObject, key: String): String {
+        if (o.isNull(key)) return ""
+        val v = o.optString(key, "")
+        return if (v == "null") "" else v
+    }
+
+    fun decodeEpgText(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        if (trimmed.contains(' ') || trimmed.contains(':') || trimmed.length % 4 != 0) {
+            return trimmed
+        }
+        if (!trimmed.matches(Regex("""^[A-Za-z0-9+/]+={0,2}$"""))) {
+            return trimmed
+        }
+        val decodedBytes = decodeBase64Pure(trimmed) ?: return trimmed
+        val decoded = runCatching { String(decodedBytes, Charsets.UTF_8) }.getOrNull() ?: return trimmed
+        if (decoded.isBlank() || decoded.any { it.code < 0x20 && it != '\n' && it != '\r' && it != '\t' } || decoded.contains('\uFFFD')) {
+            return trimmed
+        }
+        return decoded.trim()
+    }
+
+    private fun decodeBase64Pure(input: String): ByteArray? {
+        val out = java.io.ByteArrayOutputStream((input.length * 3) / 4)
+        var buf = 0
+        var bits = 0
+        for (c in input) {
+            if (c == '=') break
+            val v = when (c) {
+                in 'A'..'Z' -> c.code - 'A'.code
+                in 'a'..'z' -> c.code - 'a'.code + 26
+                in '0'..'9' -> c.code - '0'.code + 52
+                '+' -> 62
+                '/' -> 63
+                else -> return null
+            }
+            buf = (buf shl 6) or v
+            bits += 6
+            if (bits >= 8) {
+                bits -= 8
+                out.write((buf shr bits) and 0xFF)
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun parseXtreamTimestamp(raw: String): Long {
+        val num = raw.toLongOrNull() ?: return 0L
+        if (num <= 0L) return 0L
+        return if (num > 10_000_000_000L) num else num * 1000L
+    }
+
+    private fun parseXtreamDateTime(raw: String): Long {
+        val s = raw.trim()
+        if (s.isEmpty()) return 0L
+        return runCatching {
+            val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+            fmt.timeZone = TimeZone.getDefault()
+            fmt.parse(s)?.time ?: 0L
+        }.getOrDefault(0L)
     }
 
     fun fetchVodDetails(server: String, user: String, pass: String, vod: VodItem): VodItem {

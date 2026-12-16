@@ -39,11 +39,11 @@
 
             <TextView
                 android:id="@+id/guide_time"
-                android:layout_width="56dp"
+                android:layout_width="86dp"
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/roboto_medium_numbers"
                 android:textColor="@color/muted"
-                android:textSize="13sp" />
+                android:textSize="11.5sp" />
 
             <TextView
                 android:id="@+id/guide_title"
@@ -75,6 +75,17 @@
                 android:src="@drawable/ic_guide_replay"
                 android:visibility="gone" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/guide_desc"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="@color/muted"
+            android:textSize="11.5sp"
+            android:visibility="gone" />
 
         <ProgressBar
             android:id="@+id/guide_progress"

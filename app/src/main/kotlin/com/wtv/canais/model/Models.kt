@@ -104,6 +104,7 @@ data class Channel(
     val backupUrls: List<Pair<String, String>> = emptyList(),
     val qualities: List<ChannelQualityOption> = emptyList(),
     val extraCategoryIds: Set<String> = emptySet(),
+    val extraStreamIds: Set<String> = emptySet(),
     val epgId: String = id,
     val isRadio: Boolean = false,
     val isAdult: Boolean = false,

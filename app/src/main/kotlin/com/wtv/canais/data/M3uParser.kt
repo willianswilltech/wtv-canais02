@@ -11,11 +11,13 @@ import java.io.StringReader
 data class M3uParseResult(
     val categories: List<Category>,
     val channels: List<Channel>,
-    val vods: List<VodItem>
+    val vods: List<VodItem>,
+    val epgUrls: List<String> = emptyList()
 )
 
 object M3uParser {
     private val attrRegex = Regex("""([a-zA-Z0-9_-]+)="([^"]*)"""")
+    private val headerEpgRegex = Regex("""(?i)(?:url-tvg|x-tvg-url|tvg-url)="([^"]*)"""")
 
     fun parse(
         rawText: String,
@@ -30,6 +32,7 @@ object M3uParser {
         val channels = mutableListOf<Channel>()
         val vods = mutableListOf<VodItem>()
         val catNames = linkedSetOf<String>()
+        val epgUrls = linkedSetOf<String>()
 
         var currentTitle = ""
         var attrs = emptyMap<String, String>()
@@ -41,6 +44,17 @@ object M3uParser {
         br.forEachLine { rawLine ->
             val line = rawLine.trim()
             if (line.isEmpty()) return@forEachLine
+            if (line.startsWith("#EXTM3U", ignoreCase = true)) {
+                headerEpgRegex.findAll(line).forEach { m ->
+                    m.groupValues[1].split(',').forEach { u ->
+                        val clean = u.trim()
+                        if (clean.startsWith("http://", true) || clean.startsWith("https://", true)) {
+                            epgUrls.add(clean)
+                        }
+                    }
+                }
+                return@forEachLine
+            }
             if (line.startsWith("#EXTINF", ignoreCase = true)) {
                 val map = HashMap<String, String>(8)
                 attrRegex.findAll(line).forEach { m ->
@@ -156,6 +170,6 @@ object M3uParser {
                 seriesCount = seriesCount
             )
         )
-        return M3uParseResult(categories, consolidated, vods)
+        return M3uParseResult(categories, consolidated, vods, epgUrls.toList())
     }
 }

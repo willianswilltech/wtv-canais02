@@ -10,6 +10,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -557,7 +558,8 @@ class MainActivity : AppCompatActivity() {
                     playChannel(ch)
                 }
             },
-            onChannelFocused = { ch -> previewChannelEpg(ch) },
+            onChannelFocused = { ch -> previewChannelEpg(ch, focusGuideOnLoad = false) },
+            onGuideRight = { ch -> openGuide(ch) },
             onGuideClick = { ch -> openGuide(ch) },
             onFavoriteToggle = { ch ->
                 val added = SessionStore.toggleFavoriteChannel(ch.id)
@@ -572,18 +574,21 @@ class MainActivity : AppCompatActivity() {
         chanRv.adapter = chanAdapter
 
         guideRv.layoutManager = LinearLayoutManager(this)
-        guideAdapter = GuideAdapter { program ->
-            val ch = guidePreviewChannel ?: currentChannel ?: return@GuideAdapter
-            if (program.catchupUrl != null) {
-                currentChannel = ch
-                currentStreamUrl = program.catchupUrl
-                player?.let { PlayerHelper.playUrl(it, program.catchupUrl) }
-                Toast.makeText(this, "Reproduzindo replay: ${program.title}", Toast.LENGTH_SHORT).show()
-            } else {
-                playChannel(ch)
-            }
-            enterLiveFullscreen()
-        }
+        guideAdapter = GuideAdapter(
+            onClick = { program ->
+                val ch = guidePreviewChannel ?: currentChannel ?: return@GuideAdapter
+                if (program.catchupUrl != null) {
+                    currentChannel = ch
+                    currentStreamUrl = program.catchupUrl
+                    player?.let { PlayerHelper.playUrl(it, program.catchupUrl) }
+                    Toast.makeText(this, "Reproduzindo replay: ${program.title}", Toast.LENGTH_SHORT).show()
+                } else {
+                    playChannel(ch)
+                }
+                enterLiveFullscreen()
+            },
+            onReturnToChannels = { chanRv.requestFocus() }
+        )
         guideRv.adapter = guideAdapter
 
         searchInput.addTextChangedListener(object : TextWatcher {
@@ -832,32 +837,84 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openGuide(ch: Channel) {
-        previewChannelEpg(ch)
-        guideRv.requestFocus()
+        previewChannelEpg(ch, focusGuideOnLoad = true)
     }
 
-    private fun previewChannelEpg(ch: Channel) {
+    private fun previewChannelEpg(ch: Channel, focusGuideOnLoad: Boolean = false) {
         guidePreviewChannel = ch
         guideChannelTitle.text = ch.name
         liveGuidePanel.visibility = View.VISIBLE
 
         val cached = DataRepository.getCachedEpg(ch.id)
-        if (!cached.isNullOrEmpty()) {
-            guideAdapter.update(cached)
+        if (cached != null) {
+            bindGuidePanelData(ch, cached, focusGuideOnLoad)
             return
         }
 
+        findViewById<View>(R.id.guide_now_box).visibility = View.GONE
+        val emptyView = findViewById<TextView>(R.id.guide_empty_text)
+        emptyView.text = "Buscando programação de ${ch.name}…"
+        emptyView.visibility = View.VISIBLE
+        guideAdapter.update(emptyList())
+
         epgPreviewJob?.cancel()
         epgPreviewJob = lifecycleScope.launch {
-            delay(150L)
+            if (!focusGuideOnLoad) delay(120L)
             val list = DataRepository.getEpgForChannel(ch)
             if (guidePreviewChannel?.id == ch.id) {
-                guideAdapter.update(list)
+                bindGuidePanelData(ch, list, focusGuideOnLoad)
                 if (currentChannel?.id == ch.id) {
                     currentEpg = list
+                    updateOsdViews(ch, list)
                 }
                 chanAdapter.notifyChannelEpgUpdated(ch.id)
             }
+        }
+    }
+
+    private fun bindGuidePanelData(ch: Channel, list: List<EpgProgram>, focusGuideOnLoad: Boolean) {
+        val nowBox = findViewById<View>(R.id.guide_now_box)
+        val emptyView = findViewById<TextView>(R.id.guide_empty_text)
+
+        if (list.isEmpty()) {
+            nowBox.visibility = View.GONE
+            emptyView.text = "Este canal não possui programação (EPG) informada pela lista."
+            emptyView.visibility = View.VISIBLE
+            guideAdapter.update(emptyList())
+            if (focusGuideOnLoad) {
+                Toast.makeText(this, "Sem guia (EPG) para ${ch.name}", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+
+        emptyView.visibility = View.GONE
+        val now = System.currentTimeMillis()
+        val liveIdx = list.indexOfFirst { it.isLive(now) }
+        val activeProg = if (liveIdx >= 0) list[liveIdx] else list.firstOrNull { !it.isPast(now) }
+
+        if (activeProg != null) {
+            nowBox.visibility = View.VISIBLE
+            findViewById<TextView>(R.id.guide_now_time).text =
+                "${timeFmt.format(Date(activeProg.startMs))} - ${timeFmt.format(Date(activeProg.endMs))}"
+            findViewById<TextView>(R.id.guide_now_title).text = activeProg.title
+            val descTv = findViewById<TextView>(R.id.guide_now_desc)
+            descTv.text = activeProg.description
+            descTv.visibility = if (activeProg.description.isNotBlank()) View.VISIBLE else View.GONE
+            findViewById<ProgressBar>(R.id.guide_now_progress).progress = activeProg.progressPercent(now)
+        } else {
+            nowBox.visibility = View.GONE
+        }
+
+        guideAdapter.update(list)
+        val targetPos = (if (liveIdx >= 0) liveIdx else list.indexOfFirst { !it.isPast(now) }).coerceAtLeast(0)
+        if (focusGuideOnLoad) {
+            guideRv.scrollToPosition(targetPos)
+            guideRv.post {
+                guideRv.findViewHolderForAdapterPosition(targetPos)?.itemView?.requestFocus()
+                    ?: guideRv.requestFocus()
+            }
+        } else if (liveIdx >= 0) {
+            guideRv.scrollToPosition(liveIdx)
         }
     }
 
@@ -1113,6 +1170,7 @@ class MainActivity : AppCompatActivity() {
         private var items: List<Channel>,
         private val onChannelClick: (Channel) -> Unit,
         private val onChannelFocused: (Channel) -> Unit,
+        private val onGuideRight: (Channel) -> Unit,
         private val onGuideClick: (Channel) -> Unit,
         private val onFavoriteToggle: (Channel) -> Unit
     ) : RecyclerView.Adapter<ChannelAdapter.VH>() {
@@ -1172,6 +1230,20 @@ class MainActivity : AppCompatActivity() {
             holder.itemView.setOnFocusChangeListener { _, hasFocus ->
                 if (hasFocus) onChannelFocused(ch)
             }
+            holder.itemView.setOnHoverListener { _, event ->
+                if (event.actionMasked == MotionEvent.ACTION_HOVER_ENTER) {
+                    onChannelFocused(ch)
+                }
+                false
+            }
+            holder.itemView.setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    onGuideRight(ch)
+                    true
+                } else {
+                    false
+                }
+            }
             holder.itemView.setOnClickListener { onChannelClick(ch) }
             holder.itemView.setOnLongClickListener {
                 onFavoriteToggle(ch)
@@ -1184,16 +1256,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private class GuideAdapter(
-        private val onClick: (EpgProgram) -> Unit
+        private val onClick: (EpgProgram) -> Unit,
+        private val onReturnToChannels: () -> Unit
     ) : RecyclerView.Adapter<GuideAdapter.VH>() {
         private var items: List<EpgProgram> = emptyList()
         private val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        private val dayFmt = SimpleDateFormat("dd/MM", Locale.getDefault())
 
         class VH(v: View) : RecyclerView.ViewHolder(v) {
             val dayHeader: TextView = v.findViewById(R.id.guide_day_header)
             val row: View = v.findViewById(R.id.guide_row)
             val time: TextView = v.findViewById(R.id.guide_time)
             val title: TextView = v.findViewById(R.id.guide_title)
+            val desc: TextView = v.findViewById(R.id.guide_desc)
             val liveTag: TextView = v.findViewById(R.id.guide_live_tag)
             val replayIcon: View = v.findViewById(R.id.guide_replay_icon)
             val progress: ProgressBar = v.findViewById(R.id.guide_progress)
@@ -1210,16 +1285,33 @@ class MainActivity : AppCompatActivity() {
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = items[position]
             val now = System.currentTimeMillis()
-            holder.dayHeader.visibility = if (position == 0) View.VISIBLE else View.GONE
-            holder.dayHeader.text = "Hoje"
-            holder.time.text = fmt.format(Date(item.startMs))
+            val curDay = dayFmt.format(Date(item.startMs))
+            val prevDay = if (position > 0) dayFmt.format(Date(items[position - 1].startMs)) else null
+            val todayStr = dayFmt.format(Date(now))
+            if (curDay != prevDay) {
+                holder.dayHeader.visibility = View.VISIBLE
+                holder.dayHeader.text = if (curDay == todayStr) "Hoje" else curDay
+            } else {
+                holder.dayHeader.visibility = View.GONE
+            }
+            holder.time.text = "${fmt.format(Date(item.startMs))} - ${fmt.format(Date(item.endMs))}"
             holder.title.text = item.title
+            holder.desc.text = item.description
+            holder.desc.visibility = if (item.description.isNotBlank()) View.VISIBLE else View.GONE
             val live = item.isLive(now)
             holder.liveTag.visibility = if (live) View.VISIBLE else View.GONE
             holder.progress.visibility = if (live) View.VISIBLE else View.GONE
             if (live) holder.progress.progress = (item.progressPercent(now) / 10).coerceIn(0, 100)
             holder.replayIcon.visibility = if (item.isPast(now) && item.catchupUrl != null) View.VISIBLE else View.GONE
             holder.row.setOnClickListener { onClick(item) }
+            holder.row.setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    onReturnToChannels()
+                    true
+                } else {
+                    false
+                }
+            }
         }
 
         override fun getItemCount(): Int = items.size

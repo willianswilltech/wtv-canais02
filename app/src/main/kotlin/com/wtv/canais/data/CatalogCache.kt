@@ -15,7 +15,8 @@ data class CachedCatalog(
     val savedAtMs: Long,
     val categories: List<Category>,
     val channels: List<Channel>,
-    val vods: List<VodItem>
+    val vods: List<VodItem>,
+    val epgUrls: List<String> = emptyList()
 )
 
 object CatalogCache {
@@ -27,13 +28,15 @@ object CatalogCache {
         sourceKey: String,
         categories: List<Category>,
         channels: List<Channel>,
-        vods: List<VodItem>
+        vods: List<VodItem>,
+        epgUrls: List<String> = emptyList()
     ) {
         val dir = cacheDir ?: return
         runCatching {
             val root = JSONObject().apply {
                 put("sourceKey", sourceKey)
                 put("savedAtMs", System.currentTimeMillis())
+                put("epgUrls", JSONArray().apply { epgUrls.forEach { put(it) } })
                 put("categories", JSONArray().apply {
                     categories.forEach { c ->
                         put(JSONObject().apply {
@@ -198,8 +201,15 @@ object CatalogCache {
                 )
             }
 
+            val epgArr = root.optJSONArray("epgUrls") ?: JSONArray()
+            val epgUrls = ArrayList<String>(epgArr.length())
+            for (i in 0 until epgArr.length()) {
+                val u = epgArr.optString(i)
+                if (u.isNotBlank()) epgUrls.add(u)
+            }
+
             if (channels.isEmpty() && vods.isEmpty()) null
-            else CachedCatalog(expectedSourceKey, root.optLong("savedAtMs", 0L), cats, channels, vods)
+            else CachedCatalog(expectedSourceKey, root.optLong("savedAtMs", 0L), cats, channels, vods, epgUrls)
         }.getOrNull()
     }
 }

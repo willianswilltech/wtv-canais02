@@ -24,6 +24,13 @@ object DataRepository {
     private val vodDetailCache = ConcurrentHashMap<String, VodItem>()
     private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @Volatile
+    private var m3uEpgUrls: List<String> = emptyList()
+    @Volatile
+    private var xmltvIndex: XmltvIndex? = null
+    @Volatile
+    private var xmltvLoadedForKey: String = ""
+
     var categories: List<Category> = DemoCatalog.categories
         private set
     var channels: List<Channel> = DemoCatalog.channels
@@ -60,6 +67,8 @@ object DataRepository {
         categories = cached.categories
         channels = cached.channels
         vods = cached.vods
+        m3uEpgUrls = cached.epgUrls
+        preloadXmltvInBackground()
         onProgress?.invoke(
             LoadProgress(
                 stage = "Catálogo carregado rapidamente!",
@@ -94,14 +103,14 @@ object DataRepository {
                     if (url.isBlank()) throw IllegalStateException("URL M3U não configurada")
                     val parsed = XtreamClient.fetchAndParseM3u(url, onProgress)
                     applyParsedM3u(parsed, onProgress)
-                    CatalogCache.save(appContext?.cacheDir, currentSourceKey(), categories, channels, vods)
+                    CatalogCache.save(appContext?.cacheDir, currentSourceKey(), categories, channels, vods, m3uEpgUrls)
                 }
                 SourceMode.M3U_TEXT -> {
                     val text = SessionStore.m3uText
                     if (text.isBlank()) throw IllegalStateException("Lista M3U vazia")
                     val parsed = M3uParser.parse(text, onProgress)
                     applyParsedM3u(parsed, onProgress)
-                    CatalogCache.save(appContext?.cacheDir, currentSourceKey(), categories, channels, vods)
+                    CatalogCache.save(appContext?.cacheDir, currentSourceKey(), categories, channels, vods, m3uEpgUrls)
                 }
                 SourceMode.XTREAM -> {
                     val srv = SessionStore.xtreamServer
@@ -118,6 +127,7 @@ object DataRepository {
                     channels = res.channels
                     vods = if (res.vods.isNotEmpty()) res.vods else DemoCatalog.vods
                     CatalogCache.save(appContext?.cacheDir, currentSourceKey(), categories, channels, vods)
+                    preloadXmltvInBackground()
                     onProgress?.invoke(
                         LoadProgress(
                             stage = "Catálogo pronto!",
@@ -142,6 +152,10 @@ object DataRepository {
         categories = parsed.categories
         channels = parsed.channels
         vods = if (parsed.vods.isNotEmpty()) parsed.vods else DemoCatalog.vods
+        m3uEpgUrls = parsed.epgUrls
+        xmltvIndex = null
+        xmltvLoadedForKey = ""
+        preloadXmltvInBackground()
         onProgress?.invoke(
             LoadProgress(
                 stage = "Catálogo pronto!",
@@ -186,27 +200,97 @@ object DataRepository {
 
     fun getCachedEpg(channelId: String): List<EpgProgram>? = epgCache[channelId]
 
-    suspend fun getEpgForChannel(channel: Channel): List<EpgProgram> = withContext(Dispatchers.IO) {
-        val cached = epgCache[channel.id]
-        if (!cached.isNullOrEmpty()) return@withContext cached
+    private fun preloadXmltvInBackground() {
+        val key = currentSourceKey()
+        if (xmltvLoadedForKey == key && xmltvIndex != null) return
+        val urls = when (SessionStore.sourceMode) {
+            SourceMode.M3U_URL, SourceMode.M3U_TEXT -> m3uEpgUrls
+            SourceMode.XTREAM -> {
+                val base = SessionStore.xtreamServer.trimEnd('/')
+                if (base.isNotBlank() && SessionStore.xtreamUser.isNotBlank()) {
+                    listOf("$base/xmltv.php?username=${SessionStore.xtreamUser}&password=${SessionStore.xtreamPass}")
+                } else emptyList()
+            }
+            SourceMode.DEMO -> emptyList()
+        }
+        if (urls.isEmpty()) return
+        bgScope.launch {
+            loadXmltvIndexIfNeeded(key, urls)
+        }
+    }
 
-        if (SessionStore.sourceMode == SourceMode.XTREAM && channel.id.startsWith("xt_")) {
-            val remote = runCatching {
-                XtreamClient.fetchShortEpg(
-                    SessionStore.xtreamServer,
-                    SessionStore.xtreamUser,
-                    SessionStore.xtreamPass,
-                    channel.id
-                )
-            }.getOrDefault(emptyList())
-            if (remote.isNotEmpty()) {
-                epgCache[channel.id] = remote
-                return@withContext remote
+    @Synchronized
+    private fun loadXmltvIndexIfNeeded(expectedKey: String, urls: List<String>): XmltvIndex? {
+        if (xmltvLoadedForKey == expectedKey && xmltvIndex != null) return xmltvIndex
+        for (url in urls) {
+            val idx = runCatching { XtreamClient.fetchXmltv(url) }.getOrNull()
+            if (idx != null && (idx.byChannelId.isNotEmpty() || idx.byDisplayName.isNotEmpty())) {
+                xmltvIndex = idx
+                xmltvLoadedForKey = expectedKey
+                return idx
             }
         }
-        val demoEpg = DemoCatalog.buildDynamicEpg(channel)
-        epgCache[channel.id] = demoEpg
-        demoEpg
+        xmltvLoadedForKey = expectedKey
+        return xmltvIndex
+    }
+
+    suspend fun getEpgForChannel(channel: Channel): List<EpgProgram> = withContext(Dispatchers.IO) {
+        val cached = epgCache[channel.id]
+        if (cached != null) return@withContext cached
+
+        if (SessionStore.sourceMode == SourceMode.DEMO) {
+            val demoEpg = DemoCatalog.buildDynamicEpg(channel)
+            epgCache[channel.id] = demoEpg
+            return@withContext demoEpg
+        }
+
+        val combined = mutableListOf<EpgProgram>()
+        if (SessionStore.sourceMode == SourceMode.XTREAM && channel.id.startsWith("xt_")) {
+            val candidateIds = (listOf(channel.id) + channel.extraStreamIds.toList()).distinct()
+            for (sid in candidateIds) {
+                val table = runCatching {
+                    XtreamClient.fetchSimpleDataTable(
+                        SessionStore.xtreamServer,
+                        SessionStore.xtreamUser,
+                        SessionStore.xtreamPass,
+                        sid
+                    )
+                }.getOrDefault(emptyList())
+                if (table.isNotEmpty()) {
+                    combined.addAll(table)
+                    break
+                }
+                val shortList = runCatching {
+                    XtreamClient.fetchShortEpg(
+                        SessionStore.xtreamServer,
+                        SessionStore.xtreamUser,
+                        SessionStore.xtreamPass,
+                        sid
+                    )
+                }.getOrDefault(emptyList())
+                if (shortList.isNotEmpty()) {
+                    combined.addAll(shortList)
+                    break
+                }
+            }
+            if (combined.isEmpty()) {
+                val base = SessionStore.xtreamServer.trimEnd('/')
+                val xmlUrl = "$base/xmltv.php?username=${SessionStore.xtreamUser}&password=${SessionStore.xtreamPass}"
+                val idx = loadXmltvIndexIfNeeded(currentSourceKey(), listOf(xmlUrl))
+                idx?.findForChannel(channel.epgId, channel.name)?.let { combined.addAll(it) }
+            }
+        } else if (m3uEpgUrls.isNotEmpty()) {
+            val idx = loadXmltvIndexIfNeeded(currentSourceKey(), m3uEpgUrls)
+            idx?.findForChannel(channel.epgId, channel.name)?.let { combined.addAll(it) }
+        }
+
+        val normalized = combined
+            .distinctBy { "${it.startMs}|${it.title}" }
+            .sortedBy { it.startMs }
+        if (normalized.isNotEmpty()) {
+            epgCache[channel.id] = normalized
+        }
+        normalized
     }
 
     suspend fun getEnrichedVod(vod: VodItem): VodItem = withContext(Dispatchers.IO) {

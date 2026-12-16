@@ -156,8 +156,16 @@ object ChannelQualityManager {
             val tierMap = linkedMapOf<QualityTier, ChannelQualityOption>()
             val extraBackups = linkedMapOf<String, String>()
             val extraCatIds = linkedSetOf<String>()
+            val extraStreamIds = linkedSetOf<String>()
+            var resolvedEpgId = primaryChannel.epgId
+                .takeIf { it.isNotBlank() && !it.startsWith("m3u_") && it != "null" } ?: ""
 
             for ((ch, parsed) in entries) {
+                extraStreamIds.add(ch.id)
+                extraStreamIds.addAll(ch.extraStreamIds)
+                if (resolvedEpgId.isBlank() && ch.epgId.isNotBlank() && !ch.epgId.startsWith("m3u_") && ch.epgId != "null") {
+                    resolvedEpgId = ch.epgId
+                }
                 if (ch.categoryId != primaryChannel.categoryId) {
                     extraCatIds.add(ch.categoryId)
                 }
@@ -245,7 +253,9 @@ object ChannelQualityManager {
                     streamUrl = bestDefaultUrl,
                     backupUrls = mergedBackups,
                     qualities = finalQualities,
-                    extraCategoryIds = extraCatIds - primaryChannel.categoryId
+                    extraCategoryIds = extraCatIds - primaryChannel.categoryId,
+                    extraStreamIds = extraStreamIds - primaryChannel.id,
+                    epgId = resolvedEpgId.ifBlank { primaryChannel.epgId }
                 )
             )
         }

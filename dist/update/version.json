@@ -1,8 +1,8 @@
 {
-  "versionCode": 130,
-  "versionName": "2.4.20",
-  "apkUrl": "https://raw.githubusercontent.com/willianswilltech/wtv-canais02/main/dist/update/WTV-CANAIS-v2.4.20.apk",
-  "notes": "Abertura mais rapida com cache e contadores ao vivo de canais, filmes e series",
+  "versionCode": 131,
+  "versionName": "2.4.21",
+  "apkUrl": "https://raw.githubusercontent.com/willianswilltech/wtv-canais02/main/dist/update/WTV-CANAIS-v2.4.21.apk",
+  "notes": "EPG real por XMLTV/Xtream ao passar ou clicar para direita no canal",
   "mandatory": false,
-  "sha256": "f9884614a40f75efd2574d8f98481ab0f9a305c4dc917a70f29bf7e68d939d33"
+  "sha256": "4edc73e23c7445a33c10c0ac67cb025a62550b0f31854c8af76e8e580acbd6cd"
 }
