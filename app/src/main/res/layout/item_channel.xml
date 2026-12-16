@@ -43,7 +43,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#CCFFFFFF"
+            android:textColor="#E6FFFFFF"
             android:textSize="11.5sp"
             android:visibility="gone" />
 
@@ -51,7 +51,7 @@
             android:id="@+id/ch_progress"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="160dp"
-            android:layout_height="2dp"
+            android:layout_height="3dp"
             android:layout_marginTop="2dp"
             android:duplicateParentState="true"
             android:max="1000"

@@ -150,10 +150,22 @@ class MainActivity : AppCompatActivity() {
         return "${DataRepository.categories.size}|${chs.size}|${chs.firstOrNull()?.id}|${chs.lastOrNull()?.id}"
     }
 
+    private val epgListener: () -> Unit = {
+        if (!isFinishing && !isDestroyed && activeTab == NavTabId.LIVE) {
+            refreshAllEpgUi()
+        }
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val hideOsdRunnable = Runnable {
         liveOsd.visibility = View.GONE
+    }
+    private val epgTickerRunnable = object : Runnable {
+        override fun run() {
+            if (activeTab == NavTabId.LIVE) refreshAllEpgUi()
+            handler.postDelayed(this, 30_000L)
+        }
     }
     private val adaptiveMonitorRunnable = object : Runnable {
         override fun run() {
@@ -174,6 +186,7 @@ class MainActivity : AppCompatActivity() {
         setupSports()
         handleIntent(intent)
         DataRepository.addCatalogListener(catalogListener)
+        DataRepository.addEpgListener(epgListener)
         checkForUpdatesOnLaunch()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -200,21 +213,29 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         navBar.refreshBrand()
         if (activeTab == NavTabId.HOME) buildHomeContent()
-        if (activeTab == NavTabId.LIVE) refreshChannelList()
+        if (activeTab == NavTabId.LIVE) {
+            refreshChannelList()
+            refreshAllEpgUi()
+        }
+        handler.removeCallbacks(epgTickerRunnable)
+        handler.postDelayed(epgTickerRunnable, 30_000L)
         checkForUpdatesOnLaunch()
     }
 
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(adaptiveMonitorRunnable)
+        handler.removeCallbacks(epgTickerRunnable)
         player?.pause()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         DataRepository.removeCatalogListener(catalogListener)
+        DataRepository.removeEpgListener(epgListener)
         handler.removeCallbacks(hideOsdRunnable)
         handler.removeCallbacks(adaptiveMonitorRunnable)
+        handler.removeCallbacks(epgTickerRunnable)
         navBar.release()
         player?.release()
         player = null
@@ -670,6 +691,28 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        DataRepository.prefetchEpgForChannels(filtered)
+    }
+
+    private fun refreshAllEpgUi() {
+        chanAdapter.refreshVisibleEpg()
+        if (liveGuidePanel.visibility == View.VISIBLE) {
+            val guideCh = guidePreviewChannel ?: currentChannel
+            if (guideCh != null) {
+                val cached = DataRepository.getCachedEpg(guideCh.id)
+                if (cached != null) {
+                    bindGuidePanelData(guideCh, cached, focusGuideOnLoad = false)
+                }
+            }
+        }
+        if (liveOsd.visibility == View.VISIBLE) {
+            val ch = currentChannel
+            if (ch != null) {
+                val epg = DataRepository.getCachedEpg(ch.id) ?: currentEpg
+                currentEpg = epg
+                updateOsdViews(ch, epg)
+            }
+        }
     }
 
     private fun playChannel(ch: Channel, enterFullscreen: Boolean = true) {
@@ -971,7 +1014,7 @@ class MainActivity : AppCompatActivity() {
                 guideRv.findViewHolderForAdapterPosition(targetPos)?.itemView?.requestFocus()
                     ?: guideRv.requestFocus()
             }
-        } else if (liveIdx >= 0) {
+        } else if (liveIdx >= 0 && !guideRv.hasFocus()) {
             guideRv.scrollToPosition(liveIdx)
         }
     }
@@ -1285,15 +1328,31 @@ class MainActivity : AppCompatActivity() {
             if (idx >= 0) notifyItemChanged(idx, PAYLOAD_EPG)
         }
 
+        fun refreshVisibleEpg() {
+            if (items.isNotEmpty()) {
+                notifyItemRangeChanged(0, items.size, PAYLOAD_EPG)
+            }
+        }
+
         private fun bindEpgSubtitle(holder: VH, ch: Channel) {
             val now = System.currentTimeMillis()
-            val liveProg = DataRepository.getCachedEpg(ch.id)?.firstOrNull { it.isLive(now) }
-            val showTitle = liveProg?.title?.takeIf { it.isNotBlank() } ?: ch.currentShow
+            val cachedEpg = DataRepository.getCachedEpg(ch.id)
+            val liveProg = cachedEpg?.firstOrNull { it.isLive(now) }
+            val nextProg = if (liveProg == null) cachedEpg?.firstOrNull { !it.isPast(now) } else null
+            val showTitle = when {
+                liveProg != null && liveProg.title.isNotBlank() -> liveProg.title
+                nextProg != null && nextProg.title.isNotBlank() -> "A seguir: ${nextProg.title}"
+                else -> ch.currentShow
+            }
             if (showTitle.isNotBlank()) {
                 holder.epg.visibility = View.VISIBLE
                 holder.epg.text = showTitle
-                holder.progress.visibility = View.VISIBLE
-                holder.progress.progress = liveProg?.progressPercent(now) ?: 420
+                if (liveProg != null || ch.currentShow.isNotBlank()) {
+                    holder.progress.visibility = View.VISIBLE
+                    holder.progress.progress = liveProg?.progressPercent(now) ?: 420
+                } else {
+                    holder.progress.visibility = View.GONE
+                }
             } else {
                 holder.epg.visibility = View.GONE
                 holder.progress.visibility = View.GONE

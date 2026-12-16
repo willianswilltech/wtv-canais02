@@ -17,8 +17,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
@@ -29,6 +33,8 @@ object DataRepository {
     private val vodDetailCache = ConcurrentHashMap<String, VodItem>()
     private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val catalogListeners = CopyOnWriteArrayList<() -> Unit>()
+    private val epgListeners = CopyOnWriteArrayList<() -> Unit>()
+    private val epgPrefetchInFlight: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
     private val loadGeneration = AtomicLong(0L)
 
     @Volatile
@@ -72,16 +78,28 @@ object DataRepository {
         catalogListeners.remove(listener)
     }
 
-    private fun notifyCatalogUpdated() {
-        if (catalogListeners.isEmpty()) return
+    fun addEpgListener(listener: () -> Unit) {
+        epgListeners.addIfAbsent(listener)
+    }
+
+    fun removeEpgListener(listener: () -> Unit) {
+        epgListeners.remove(listener)
+    }
+
+    private fun dispatchListeners(listeners: CopyOnWriteArrayList<() -> Unit>) {
+        if (listeners.isEmpty()) return
         try {
             Handler(Looper.getMainLooper()).post {
-                catalogListeners.forEach { runCatching { it() } }
+                listeners.forEach { runCatching { it() } }
             }
         } catch (_: Throwable) {
-            catalogListeners.forEach { runCatching { it() } }
+            listeners.forEach { runCatching { it() } }
         }
     }
+
+    private fun notifyCatalogUpdated() = dispatchListeners(catalogListeners)
+
+    private fun notifyEpgUpdated() = dispatchListeners(epgListeners)
 
     fun currentSourceKey(): String = when (SessionStore.sourceMode) {
         SourceMode.DEMO -> "demo"
@@ -429,9 +447,27 @@ object DataRepository {
         return urls.filter { it.isNotBlank() }.distinct()
     }
 
+    private fun populateCacheFromXmltv(idx: XmltvIndex): Boolean {
+        var added = false
+        for (ch in channels) {
+            if (epgCache[ch.id].isNullOrEmpty()) {
+                val found = idx.findForChannel(ch.epgId, ch.name)
+                if (found.isNotEmpty()) {
+                    epgCache[ch.id] = found
+                    added = true
+                }
+            }
+        }
+        return added
+    }
+
     private fun preloadXmltvInBackground() {
         val key = currentSourceKey()
-        if (xmltvLoadedForKey == key && xmltvIndex != null) return
+        val existingIdx = xmltvIndex
+        if (xmltvLoadedForKey == key && existingIdx != null) {
+            if (populateCacheFromXmltv(existingIdx)) notifyEpgUpdated()
+            return
+        }
         val urls = resolveXmltvUrls()
         if (urls.isEmpty()) return
         bgScope.launch {
@@ -441,12 +477,18 @@ object DataRepository {
 
     @Synchronized
     private fun loadXmltvIndexIfNeeded(expectedKey: String, urls: List<String>): XmltvIndex? {
-        if (xmltvLoadedForKey == expectedKey && xmltvIndex != null) return xmltvIndex
+        val existingIdx = xmltvIndex
+        if (xmltvLoadedForKey == expectedKey && existingIdx != null) {
+            if (populateCacheFromXmltv(existingIdx)) notifyEpgUpdated()
+            return existingIdx
+        }
         for (url in urls) {
             val idx = runCatching { XtreamClient.fetchXmltv(url) }.getOrNull()
             if (idx != null && (idx.byChannelId.isNotEmpty() || idx.byDisplayName.isNotEmpty())) {
                 xmltvIndex = idx
                 xmltvLoadedForKey = expectedKey
+                populateCacheFromXmltv(idx)
+                notifyEpgUpdated()
                 return idx
             }
         }
@@ -454,9 +496,48 @@ object DataRepository {
         return xmltvIndex
     }
 
+    fun prefetchEpgForChannels(targetChannels: List<Channel>, maxFetch: Int = 50) {
+        if (targetChannels.isEmpty()) return
+        bgScope.launch {
+            val idx = xmltvIndex
+            if (idx != null && populateCacheFromXmltv(idx)) {
+                notifyEpgUpdated()
+            }
+            val now = System.currentTimeMillis()
+            val pending = targetChannels
+                .asSequence()
+                .filter { ch ->
+                    val cached = epgCache[ch.id]
+                    val hasFresh = cached != null && cached.any { it.endMs > now }
+                    !hasFresh && epgPrefetchInFlight.add(ch.id)
+                }
+                .take(maxFetch)
+                .toList()
+            if (pending.isEmpty()) return@launch
+
+            try {
+                pending.chunked(6).forEach { chunk ->
+                    var anyLoaded = false
+                    coroutineScope {
+                        chunk.map { ch ->
+                            async {
+                                val loaded = getEpgForChannel(ch)
+                                if (loaded.isNotEmpty()) anyLoaded = true
+                            }
+                        }.awaitAll()
+                    }
+                    if (anyLoaded) notifyEpgUpdated()
+                }
+            } finally {
+                pending.forEach { epgPrefetchInFlight.remove(it.id) }
+            }
+        }
+    }
+
     suspend fun getEpgForChannel(channel: Channel): List<EpgProgram> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
         val cached = epgCache[channel.id]
-        if (cached != null) return@withContext cached
+        if (cached != null && cached.any { it.endMs > now }) return@withContext cached
 
         if (SessionStore.sourceMode == SourceMode.DEMO) {
             val demoEpg = DemoCatalog.buildDynamicEpg(channel)
@@ -465,6 +546,13 @@ object DataRepository {
         }
 
         val combined = mutableListOf<EpgProgram>()
+        val existingIdx = xmltvIndex
+        if (existingIdx != null && xmltvLoadedForKey == currentSourceKey()) {
+            existingIdx.findForChannel(channel.epgId, channel.name).takeIf { it.isNotEmpty() }?.let {
+                epgCache[channel.id] = it
+                return@withContext it
+            }
+        }
         val xtCreds: Triple<String, String, String>?
         val candidateIds: List<String>
 
