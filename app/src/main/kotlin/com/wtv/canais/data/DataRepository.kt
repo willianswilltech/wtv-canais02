@@ -12,9 +12,12 @@ import com.wtv.canais.model.VodEpisode
 import com.wtv.canais.model.VodItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 object DataRepository {
     private var appContext: Context? = null
+    private val epgCache = ConcurrentHashMap<String, List<EpgProgram>>()
+    private val vodDetailCache = ConcurrentHashMap<String, VodItem>()
 
     var categories: List<Category> = DemoCatalog.categories
         private set
@@ -106,7 +109,12 @@ object DataRepository {
         }
     }
 
+    fun getCachedEpg(channelId: String): List<EpgProgram>? = epgCache[channelId]
+
     suspend fun getEpgForChannel(channel: Channel): List<EpgProgram> = withContext(Dispatchers.IO) {
+        val cached = epgCache[channel.id]
+        if (!cached.isNullOrEmpty()) return@withContext cached
+
         if (SessionStore.sourceMode == SourceMode.XTREAM && channel.id.startsWith("xt_")) {
             val remote = runCatching {
                 XtreamClient.fetchShortEpg(
@@ -116,9 +124,33 @@ object DataRepository {
                     channel.id
                 )
             }.getOrDefault(emptyList())
-            if (remote.isNotEmpty()) return@withContext remote
+            if (remote.isNotEmpty()) {
+                epgCache[channel.id] = remote
+                return@withContext remote
+            }
         }
-        DemoCatalog.buildDynamicEpg(channel)
+        val demoEpg = DemoCatalog.buildDynamicEpg(channel)
+        epgCache[channel.id] = demoEpg
+        demoEpg
+    }
+
+    suspend fun getEnrichedVod(vod: VodItem): VodItem = withContext(Dispatchers.IO) {
+        vodDetailCache[vod.id]?.let { return@withContext it }
+        if (!vod.isSeries && SessionStore.sourceMode == SourceMode.XTREAM && vod.id.startsWith("xt_vod_")) {
+            val enriched = runCatching {
+                XtreamClient.fetchVodDetails(
+                    SessionStore.xtreamServer,
+                    SessionStore.xtreamUser,
+                    SessionStore.xtreamPass,
+                    vod
+                )
+            }.getOrNull()
+            if (enriched != null) {
+                vodDetailCache[vod.id] = enriched
+                return@withContext enriched
+            }
+        }
+        vod
     }
 
     suspend fun getSeasonsForSeries(vod: VodItem): Map<Int, List<VodEpisode>> = withContext(Dispatchers.IO) {

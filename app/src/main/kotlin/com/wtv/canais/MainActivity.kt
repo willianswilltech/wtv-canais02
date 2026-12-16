@@ -54,6 +54,8 @@ import com.wtv.canais.ui.NetworkQualityMonitor
 import com.wtv.canais.ui.NetworkStatusSnapshot
 import com.wtv.canais.ui.PinDialog
 import com.wtv.canais.ui.PlayerHelper
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -112,6 +114,8 @@ class MainActivity : AppCompatActivity() {
     private var consecutiveDowngradeVotes = 0
     private var consecutiveUpgradeVotes = 0
     private var currentEpg: List<EpgProgram> = emptyList()
+    private var guidePreviewChannel: Channel? = null
+    private var epgPreviewJob: Job? = null
     private val unlockedAdultCats = mutableSetOf<String>()
     private var selectedLeagueFilter = "Todos os esportes"
 
@@ -416,6 +420,8 @@ class MainActivity : AppCompatActivity() {
         liveDrawer.visibility = View.VISIBLE
         showOsd()
         chanRv.requestFocus()
+        val initialCh = currentChannel ?: DataRepository.channels.firstOrNull { !it.isAdult }
+        if (initialCh != null) previewChannelEpg(initialCh)
     }
 
     // region HOME
@@ -551,6 +557,7 @@ class MainActivity : AppCompatActivity() {
                     playChannel(ch)
                 }
             },
+            onChannelFocused = { ch -> previewChannelEpg(ch) },
             onGuideClick = { ch -> openGuide(ch) },
             onFavoriteToggle = { ch ->
                 val added = SessionStore.toggleFavoriteChannel(ch.id)
@@ -566,8 +573,9 @@ class MainActivity : AppCompatActivity() {
 
         guideRv.layoutManager = LinearLayoutManager(this)
         guideAdapter = GuideAdapter { program ->
-            val ch = currentChannel ?: return@GuideAdapter
+            val ch = guidePreviewChannel ?: currentChannel ?: return@GuideAdapter
             if (program.catchupUrl != null) {
+                currentChannel = ch
                 currentStreamUrl = program.catchupUrl
                 player?.let { PlayerHelper.playUrl(it, program.catchupUrl) }
                 Toast.makeText(this, "Reproduzindo replay: ${program.title}", Toast.LENGTH_SHORT).show()
@@ -824,13 +832,32 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openGuide(ch: Channel) {
-        currentChannel = ch
+        previewChannelEpg(ch)
+        guideRv.requestFocus()
+    }
+
+    private fun previewChannelEpg(ch: Channel) {
+        guidePreviewChannel = ch
         guideChannelTitle.text = ch.name
         liveGuidePanel.visibility = View.VISIBLE
-        lifecycleScope.launch {
+
+        val cached = DataRepository.getCachedEpg(ch.id)
+        if (!cached.isNullOrEmpty()) {
+            guideAdapter.update(cached)
+            return
+        }
+
+        epgPreviewJob?.cancel()
+        epgPreviewJob = lifecycleScope.launch {
+            delay(150L)
             val list = DataRepository.getEpgForChannel(ch)
-            currentEpg = list
-            guideAdapter.update(list)
+            if (guidePreviewChannel?.id == ch.id) {
+                guideAdapter.update(list)
+                if (currentChannel?.id == ch.id) {
+                    currentEpg = list
+                }
+                chanAdapter.notifyChannelEpgUpdated(ch.id)
+            }
         }
     }
 
@@ -1085,6 +1112,7 @@ class MainActivity : AppCompatActivity() {
     private class ChannelAdapter(
         private var items: List<Channel>,
         private val onChannelClick: (Channel) -> Unit,
+        private val onChannelFocused: (Channel) -> Unit,
         private val onGuideClick: (Channel) -> Unit,
         private val onFavoriteToggle: (Channel) -> Unit
     ) : RecyclerView.Adapter<ChannelAdapter.VH>() {
@@ -1111,6 +1139,11 @@ class MainActivity : AppCompatActivity() {
             notifyDataSetChanged()
         }
 
+        fun notifyChannelEpgUpdated(channelId: String) {
+            val idx = items.indexOfFirst { it.id == channelId }
+            if (idx >= 0) notifyItemChanged(idx)
+        }
+
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
             VH(LayoutInflater.from(parent.context).inflate(R.layout.item_channel, parent, false))
 
@@ -1122,17 +1155,23 @@ class MainActivity : AppCompatActivity() {
             holder.num.text = ch.number.toString()
             holder.favStar.visibility = if (favs.contains(ch.id)) View.VISIBLE else View.GONE
 
-            if (ch.currentShow.isNotBlank()) {
+            val now = System.currentTimeMillis()
+            val liveProg = DataRepository.getCachedEpg(ch.id)?.firstOrNull { it.isLive(now) }
+            val showTitle = liveProg?.title?.takeIf { it.isNotBlank() } ?: ch.currentShow
+            if (showTitle.isNotBlank()) {
                 holder.epg.visibility = View.VISIBLE
-                holder.epg.text = ch.currentShow
+                holder.epg.text = showTitle
                 holder.progress.visibility = View.VISIBLE
-                holder.progress.progress = 420
+                holder.progress.progress = liveProg?.progressPercent(now) ?: 420
             } else {
                 holder.epg.visibility = View.GONE
                 holder.progress.visibility = View.GONE
             }
 
             Glide.with(holder.logo).load(ch.logoUrl).placeholder(R.drawable.bg_card_ph).into(holder.logo)
+            holder.itemView.setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) onChannelFocused(ch)
+            }
             holder.itemView.setOnClickListener { onChannelClick(ch) }
             holder.itemView.setOnLongClickListener {
                 onFavoriteToggle(ch)

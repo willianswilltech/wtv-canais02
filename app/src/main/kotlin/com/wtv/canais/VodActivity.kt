@@ -16,6 +16,7 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -39,6 +40,8 @@ import com.wtv.canais.model.VodEpisode
 import com.wtv.canais.model.VodItem
 import com.wtv.canais.ui.NavBarController
 import com.wtv.canais.ui.PlayerHelper
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class VodActivity : AppCompatActivity() {
@@ -55,6 +58,8 @@ class VodActivity : AppCompatActivity() {
     private var currentSeasons: Map<Int, List<VodEpisode>> = emptyMap()
     private var selectedSeason = 1
     private var currentEpisode: VodEpisode? = null
+    private var previewedVod: VodItem? = null
+    private var previewEnrichJob: Job? = null
 
     private lateinit var catAdapter: VodCatAdapter
     private lateinit var posterAdapter: VodPosterAdapter
@@ -141,7 +146,10 @@ class VodActivity : AppCompatActivity() {
 
         val gridRv = findViewById<RecyclerView>(R.id.vod_grid_rv)
         gridRv.layoutManager = GridLayoutManager(this, 5)
-        posterAdapter = VodPosterAdapter { openDetail(it) }
+        posterAdapter = VodPosterAdapter(
+            onClick = { openDetail(it) },
+            onFocused = { vod -> updatePreviewBanner(vod) }
+        )
         gridRv.adapter = posterAdapter
 
         findViewById<EditText>(R.id.vod_search_input).addTextChangedListener(object : TextWatcher {
@@ -165,20 +173,76 @@ class VodActivity : AppCompatActivity() {
         val filtered = if (q.isEmpty()) byCat else byCat.filter { it.title.lowercase().contains(q) }
         posterAdapter.update(filtered)
         findViewById<View>(R.id.vod_empty_text).visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+        updatePreviewBanner(filtered.firstOrNull())
+    }
+
+    private fun updatePreviewBanner(vod: VodItem?) {
+        val bar = findViewById<View>(R.id.vod_preview_bar)
+        if (vod == null) {
+            previewedVod = null
+            bar.visibility = View.GONE
+            return
+        }
+        previewedVod = vod
+        bar.visibility = View.VISIBLE
+        bindPreviewViews(vod)
+
+        if (!vod.isSeries && vod.synopsis == "Disponível no catálogo sob demanda." && vod.id.startsWith("xt_vod_")) {
+            previewEnrichJob?.cancel()
+            previewEnrichJob = lifecycleScope.launch {
+                delay(180L)
+                val enriched = DataRepository.getEnrichedVod(vod)
+                if (previewedVod?.id == enriched.id) {
+                    bindPreviewViews(enriched)
+                }
+            }
+        }
+    }
+
+    private fun bindPreviewViews(vod: VodItem) {
+        findViewById<TextView>(R.id.vod_preview_title).text = vod.title
+        val metaParts = listOfNotNull(
+            vod.year.takeIf { it.isNotBlank() },
+            vod.genre.takeIf { it.isNotBlank() },
+            vod.duration.takeIf { it.isNotBlank() },
+            vod.rating.takeIf { it.isNotBlank() }?.let { "★ $it" }
+        )
+        findViewById<TextView>(R.id.vod_preview_meta).text = metaParts.joinToString(" · ")
+        findViewById<TextView>(R.id.vod_preview_synopsis).text =
+            vod.synopsis.ifBlank { "Sem sinopse disponível para este título." }
     }
 
     private fun openDetail(vod: VodItem) {
         currentVod = vod
         detailOverlay.visibility = View.VISIBLE
+        findViewById<ScrollView>(R.id.detail_scroll).scrollTo(0, 0)
 
-        findViewById<TextView>(R.id.detail_title).text = vod.title
-        findViewById<TextView>(R.id.detail_meta).text = "${vod.year} · ${vod.genre} · ${vod.duration}"
-        findViewById<TextView>(R.id.detail_rating).text = vod.rating
-        findViewById<TextView>(R.id.detail_synopsis).text = vod.synopsis
-        findViewById<View>(R.id.detail_dual_icon).visibility = if (vod.isDualAudio) View.VISIBLE else View.GONE
+        fun bindDetailInfo(item: VodItem) {
+            findViewById<TextView>(R.id.detail_title).text = item.title
+            findViewById<TextView>(R.id.detail_meta).text =
+                listOfNotNull(
+                    item.year.takeIf { it.isNotBlank() },
+                    item.genre.takeIf { it.isNotBlank() },
+                    item.duration.takeIf { it.isNotBlank() }
+                ).joinToString(" · ")
+            findViewById<TextView>(R.id.detail_rating).text = item.rating
+            findViewById<TextView>(R.id.detail_synopsis).text =
+                item.synopsis.ifBlank { "Sem sinopse disponível para este título." }
+            findViewById<View>(R.id.detail_dual_icon).visibility = if (item.isDualAudio) View.VISIBLE else View.GONE
+            Glide.with(this).load(item.posterUrl).placeholder(R.drawable.bg_poster_ph).into(findViewById(R.id.detail_poster))
+            Glide.with(this).load(item.backdropUrl).into(findViewById(R.id.detail_backdrop))
+        }
 
-        Glide.with(this).load(vod.posterUrl).placeholder(R.drawable.bg_poster_ph).into(findViewById(R.id.detail_poster))
-        Glide.with(this).load(vod.backdropUrl).into(findViewById(R.id.detail_backdrop))
+        bindDetailInfo(vod)
+        if (!vod.isSeries && vod.id.startsWith("xt_vod_")) {
+            lifecycleScope.launch {
+                val enriched = DataRepository.getEnrichedVod(vod)
+                if (currentVod?.id == enriched.id && detailOverlay.visibility == View.VISIBLE) {
+                    currentVod = enriched
+                    bindDetailInfo(enriched)
+                }
+            }
+        }
 
         val trailerBtn = findViewById<Button>(R.id.detail_trailer_btn)
         trailerBtn.visibility = if (!vod.trailerYoutubeId.isNullOrBlank() || !vod.trailerVideoUrl.isNullOrBlank()) View.VISIBLE else View.GONE
@@ -216,9 +280,11 @@ class VodActivity : AppCompatActivity() {
 
         val epHeader = findViewById<View>(R.id.detail_episodes_header)
         val epRv = findViewById<RecyclerView>(R.id.detail_episodes_rv)
+        val epSyn = findViewById<TextView>(R.id.detail_episode_synopsis)
         if (vod.isSeries) {
             epHeader.visibility = View.VISIBLE
             epRv.visibility = View.VISIBLE
+            epSyn.visibility = View.GONE
             lifecycleScope.launch {
                 currentSeasons = DataRepository.getSeasonsForSeries(vod)
                 selectedSeason = currentSeasons.keys.firstOrNull() ?: 1
@@ -227,17 +293,20 @@ class VodActivity : AppCompatActivity() {
         } else {
             epHeader.visibility = View.GONE
             epRv.visibility = View.GONE
+            epSyn.visibility = View.GONE
         }
 
         playBtn.setOnClickListener {
-            if (vod.isSeries) {
+            val activeVod = currentVod ?: vod
+            if (activeVod.isSeries) {
                 val firstEp = currentSeasons[selectedSeason]?.firstOrNull()
-                if (firstEp != null) startEpisodeWithResumeCheck(vod, firstEp)
+                if (firstEp != null) startEpisodeWithResumeCheck(activeVod, firstEp)
                 else Toast.makeText(this, "Nenhum episódio disponível", Toast.LENGTH_SHORT).show()
             } else {
-                startMovieWithResumeCheck(vod)
+                startMovieWithResumeCheck(activeVod)
             }
         }
+        playBtn.post { playBtn.requestFocus() }
     }
 
     private fun renderSeasonsAndEpisodes() {
@@ -263,7 +332,19 @@ class VodActivity : AppCompatActivity() {
             }
             bar.addView(tv)
         }
-        episodeAdapter.update(currentSeasons[selectedSeason].orEmpty())
+        val eps = currentSeasons[selectedSeason].orEmpty()
+        episodeAdapter.update(eps)
+        updateEpisodeSynopsis(eps.firstOrNull())
+    }
+
+    private fun updateEpisodeSynopsis(ep: VodEpisode?) {
+        val synView = findViewById<TextView>(R.id.detail_episode_synopsis)
+        if (ep == null || ep.synopsis.isBlank()) {
+            synView.visibility = View.GONE
+            return
+        }
+        synView.text = "Ep. ${ep.episodeNumber} · ${ep.title}: ${ep.synopsis}"
+        synView.visibility = View.VISIBLE
     }
 
     @OptIn(UnstableApi::class)
@@ -274,9 +355,12 @@ class VodActivity : AppCompatActivity() {
 
         val epRv = findViewById<RecyclerView>(R.id.detail_episodes_rv)
         epRv.layoutManager = GridLayoutManager(this, 3)
-        episodeAdapter = EpisodeAdapter { ep ->
-            currentVod?.let { startEpisodeWithResumeCheck(it, ep) }
-        }
+        episodeAdapter = EpisodeAdapter(
+            onClick = { ep ->
+                currentVod?.let { startEpisodeWithResumeCheck(it, ep) }
+            },
+            onFocused = { ep -> updateEpisodeSynopsis(ep) }
+        )
         epRv.adapter = episodeAdapter
 
         findViewById<View>(R.id.vp_back_btn).setOnClickListener { closeVodPlayer() }
@@ -362,6 +446,7 @@ class VodActivity : AppCompatActivity() {
         contBtn.setOnClickListener { dlg.dismiss(); onChoice(true) }
         dlg.findViewById<View>(R.id.resume_restart_btn).setOnClickListener { dlg.dismiss(); onChoice(false) }
         dlg.show()
+        contBtn.post { contBtn.requestFocus() }
     }
 
     private fun openVodPlayer(title: String, url: String, startMs: Long) {
@@ -463,7 +548,8 @@ class VodActivity : AppCompatActivity() {
     }
 
     private class VodPosterAdapter(
-        private val onClick: (VodItem) -> Unit
+        private val onClick: (VodItem) -> Unit,
+        private val onFocused: (VodItem) -> Unit
     ) : RecyclerView.Adapter<VodPosterAdapter.VH>() {
         private var items: List<VodItem> = emptyList()
 
@@ -486,6 +572,9 @@ class VodActivity : AppCompatActivity() {
             holder.title.text = v.title
             holder.dual.visibility = if (v.isDualAudio) View.VISIBLE else View.GONE
             Glide.with(holder.img).load(v.posterUrl).placeholder(R.drawable.bg_poster_ph).into(holder.img)
+            holder.itemView.setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) onFocused(v)
+            }
             holder.itemView.setOnClickListener { onClick(v) }
         }
 
@@ -493,7 +582,8 @@ class VodActivity : AppCompatActivity() {
     }
 
     private class EpisodeAdapter(
-        private val onClick: (VodEpisode) -> Unit
+        private val onClick: (VodEpisode) -> Unit,
+        private val onFocused: (VodEpisode) -> Unit
     ) : RecyclerView.Adapter<EpisodeAdapter.VH>() {
         private var items: List<VodEpisode> = emptyList()
 
@@ -516,6 +606,9 @@ class VodActivity : AppCompatActivity() {
             holder.badge.text = "Ep. ${ep.episodeNumber}"
             holder.title.text = ep.title
             if (ep.thumbUrl.isNotBlank()) Glide.with(holder.thumb).load(ep.thumbUrl).into(holder.thumb)
+            holder.itemView.setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) onFocused(ep)
+            }
             holder.itemView.setOnClickListener { onClick(ep) }
         }
 

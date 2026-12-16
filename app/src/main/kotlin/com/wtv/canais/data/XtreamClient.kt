@@ -109,15 +109,18 @@ object XtreamClient {
                 val ext = o.optString("container_extension", "mp4").ifBlank { "mp4" }
                 val catId = o.optString("category_id", "0")
                 val catName = vodCatMap[catId] ?: "Filmes"
+                val plot = o.optString("plot").ifBlank { o.optString("description") }
+                    .ifBlank { "Disponível no catálogo sob demanda." }
+                val year = o.optString("releaseDate").ifBlank { o.optString("year") }.take(4)
                 vods.add(
                     VodItem(
                         id = "xt_vod_$sid",
                         title = o.optString("name"),
-                        year = "",
-                        genre = catName,
-                        duration = "Filme",
+                        year = year,
+                        genre = o.optString("genre", catName).ifBlank { catName },
+                        duration = o.optString("duration", "Filme").ifBlank { "Filme" },
                         rating = o.optString("rating", "8.0"),
-                        synopsis = "Disponível no catálogo sob demanda.",
+                        synopsis = plot,
                         posterUrl = o.optString("stream_icon"),
                         backdropUrl = o.optString("stream_icon"),
                         streamUrl = "$base/movie/$user/$pass/$sid.$ext",
@@ -232,5 +235,27 @@ object XtreamClient {
             }
         }
         return list
+    }
+
+    fun fetchVodDetails(server: String, user: String, pass: String, vod: VodItem): VodItem {
+        val rawId = vod.id.removePrefix("xt_vod_")
+        val base = server.trimEnd('/')
+        val json = JSONObject(getString("$base/player_api.php?username=$user&password=$pass&action=get_vod_info&vod_id=$rawId"))
+        val info = json.optJSONObject("info") ?: return vod
+        val plot = info.optString("plot").ifBlank { info.optString("description") }.trim()
+        val genre = info.optString("genre").trim()
+        val duration = info.optString("duration").trim()
+        val releaseDate = info.optString("releasedate").ifBlank { info.optString("releaseDate") }.trim().take(4)
+        val rating = info.optString("rating").trim()
+        val backdrop = info.optJSONArray("backdrop_path")?.optString(0).orEmpty()
+            .ifBlank { info.optString("movie_image") }
+        return vod.copy(
+            synopsis = plot.ifBlank { vod.synopsis },
+            genre = genre.ifBlank { vod.genre },
+            duration = duration.ifBlank { vod.duration },
+            year = releaseDate.ifBlank { vod.year },
+            rating = rating.ifBlank { vod.rating },
+            backdropUrl = backdrop.ifBlank { vod.backdropUrl }
+        )
     }
 }
