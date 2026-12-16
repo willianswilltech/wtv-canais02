@@ -1,5 +1,13 @@
 package com.wtv.canais.model
 
+data class LoadProgress(
+    val stage: String,
+    val percent: Int,
+    val channelsCount: Int,
+    val moviesCount: Int,
+    val seriesCount: Int
+)
+
 enum class SourceMode {
     DEMO,
     M3U_URL,

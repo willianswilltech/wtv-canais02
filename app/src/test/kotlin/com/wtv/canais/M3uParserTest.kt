@@ -1,12 +1,16 @@
 package com.wtv.canais
 
+import com.wtv.canais.data.CatalogCache
 import com.wtv.canais.data.ChannelQualityManager
 import com.wtv.canais.data.DemoCatalog
 import com.wtv.canais.data.M3uParser
+import com.wtv.canais.model.LoadProgress
 import com.wtv.canais.model.QualityTier
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.file.Files
 
 class M3uParserTest {
     @Test
@@ -70,5 +74,36 @@ class M3uParserTest {
         assertTrue(DemoCatalog.sportGames.isNotEmpty())
         val epg = DemoCatalog.buildDynamicEpg(DemoCatalog.channels.first())
         assertEquals(6, epg.size)
+    }
+
+    @Test
+    fun reportsProgressCountsAndCachesCatalogOnDisk() {
+        val sample = """
+            #EXTM3U
+            #EXTINF:-1 group-title="Abertos",Globo SP HD
+            https://stream.example.com/globo.m3u8
+            #EXTINF:-1 group-title="Filmes",Filme Teste
+            https://stream.example.com/movie/filme.mp4
+            #EXTINF:-1 group-title="Séries",Serie Teste
+            https://stream.example.com/series/serie.mp4
+        """.trimIndent()
+
+        var lastProgress: LoadProgress? = null
+        val res = M3uParser.parse(sample) { lp -> lastProgress = lp }
+        assertNotNull(lastProgress)
+        assertEquals(1, lastProgress!!.channelsCount)
+        assertEquals(1, lastProgress!!.moviesCount)
+        assertEquals(1, lastProgress!!.seriesCount)
+
+        val tempDir = Files.createTempDirectory("wtv_cache_test").toFile()
+        try {
+            CatalogCache.save(tempDir, "m3u:test", res.categories, res.channels, res.vods)
+            val loaded = CatalogCache.load(tempDir, "m3u:test")
+            assertNotNull(loaded)
+            assertEquals(1, loaded!!.channels.size)
+            assertEquals(2, loaded.vods.size)
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 }

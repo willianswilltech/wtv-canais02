@@ -1,0 +1,205 @@
+package com.wtv.canais.data
+
+import com.wtv.canais.model.Category
+import com.wtv.canais.model.Channel
+import com.wtv.canais.model.ChannelQualityOption
+import com.wtv.canais.model.QualityTier
+import com.wtv.canais.model.VodEpisode
+import com.wtv.canais.model.VodItem
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+data class CachedCatalog(
+    val sourceKey: String,
+    val savedAtMs: Long,
+    val categories: List<Category>,
+    val channels: List<Channel>,
+    val vods: List<VodItem>
+)
+
+object CatalogCache {
+
+    private const val CACHE_FILE_NAME = "wtv_catalog_cache_v1.json"
+
+    fun save(
+        cacheDir: File?,
+        sourceKey: String,
+        categories: List<Category>,
+        channels: List<Channel>,
+        vods: List<VodItem>
+    ) {
+        val dir = cacheDir ?: return
+        runCatching {
+            val root = JSONObject().apply {
+                put("sourceKey", sourceKey)
+                put("savedAtMs", System.currentTimeMillis())
+                put("categories", JSONArray().apply {
+                    categories.forEach { c ->
+                        put(JSONObject().apply {
+                            put("id", c.id)
+                            put("name", c.name)
+                            put("isAdult", c.isAdult)
+                            put("isFavorites", c.isFavorites)
+                        })
+                    }
+                })
+                put("channels", JSONArray().apply {
+                    channels.forEach { ch ->
+                        put(JSONObject().apply {
+                            put("id", ch.id)
+                            put("number", ch.number)
+                            put("name", ch.name)
+                            put("logoUrl", ch.logoUrl)
+                            put("categoryId", ch.categoryId)
+                            put("categoryName", ch.categoryName)
+                            put("streamUrl", ch.streamUrl)
+                            put("epgId", ch.epgId)
+                            put("isRadio", ch.isRadio)
+                            put("isAdult", ch.isAdult)
+                            put("currentShow", ch.currentShow)
+                            put("nextShow", ch.nextShow)
+                            put("qualities", JSONArray().apply {
+                                ch.qualities.forEach { q ->
+                                    put(JSONObject().apply {
+                                        put("tier", q.tier.name)
+                                        put("label", q.label)
+                                        put("streamUrl", q.streamUrl)
+                                        put("dedicated", q.isDedicatedStream)
+                                    })
+                                }
+                            })
+                            put("extraCategoryIds", JSONArray().apply {
+                                ch.extraCategoryIds.forEach { put(it) }
+                            })
+                        })
+                    }
+                })
+                put("vods", JSONArray().apply {
+                    vods.forEach { v ->
+                        put(JSONObject().apply {
+                            put("id", v.id)
+                            put("title", v.title)
+                            put("year", v.year)
+                            put("genre", v.genre)
+                            put("duration", v.duration)
+                            put("rating", v.rating)
+                            put("synopsis", v.synopsis)
+                            put("posterUrl", v.posterUrl)
+                            put("backdropUrl", v.backdropUrl)
+                            put("streamUrl", v.streamUrl)
+                            put("categoryId", v.categoryId)
+                            put("categoryName", v.categoryName)
+                            put("isSeries", v.isSeries)
+                            put("isKids", v.isKids)
+                            put("isDualAudio", v.isDualAudio)
+                            if (v.trailerYoutubeId != null) put("trailerYoutubeId", v.trailerYoutubeId)
+                            if (v.trailerVideoUrl != null) put("trailerVideoUrl", v.trailerVideoUrl)
+                        })
+                    }
+                })
+            }
+            File(dir, CACHE_FILE_NAME).writeText(root.toString(), Charsets.UTF_8)
+        }
+    }
+
+    fun load(cacheDir: File?, expectedSourceKey: String): CachedCatalog? {
+        val dir = cacheDir ?: return null
+        val file = File(dir, CACHE_FILE_NAME)
+        if (!file.exists()) return null
+
+        return runCatching {
+            val root = JSONObject(file.readText(Charsets.UTF_8))
+            if (root.optString("sourceKey") != expectedSourceKey) return@runCatching null
+
+            val catsArr = root.optJSONArray("categories") ?: JSONArray()
+            val cats = ArrayList<Category>(catsArr.length())
+            for (i in 0 until catsArr.length()) {
+                val o = catsArr.getJSONObject(i)
+                cats.add(
+                    Category(
+                        id = o.optString("id"),
+                        name = o.optString("name"),
+                        isAdult = o.optBoolean("isAdult", false),
+                        isFavorites = o.optBoolean("isFavorites", false)
+                    )
+                )
+            }
+
+            val chArr = root.optJSONArray("channels") ?: JSONArray()
+            val channels = ArrayList<Channel>(chArr.length())
+            for (i in 0 until chArr.length()) {
+                val o = chArr.getJSONObject(i)
+                val qArr = o.optJSONArray("qualities") ?: JSONArray()
+                val quals = ArrayList<ChannelQualityOption>(qArr.length())
+                for (j in 0 until qArr.length()) {
+                    val qo = qArr.getJSONObject(j)
+                    val tier = runCatching { QualityTier.valueOf(qo.optString("tier")) }
+                        .getOrDefault(QualityTier.HD)
+                    quals.add(
+                        ChannelQualityOption(
+                            tier = tier,
+                            label = qo.optString("label"),
+                            streamUrl = qo.optString("streamUrl"),
+                            isDedicatedStream = qo.optBoolean("dedicated", true)
+                        )
+                    )
+                }
+                val exArr = o.optJSONArray("extraCategoryIds") ?: JSONArray()
+                val extras = mutableSetOf<String>()
+                for (j in 0 until exArr.length()) {
+                    extras.add(exArr.optString(j))
+                }
+                channels.add(
+                    Channel(
+                        id = o.optString("id"),
+                        number = o.optInt("number", i + 1),
+                        name = o.optString("name"),
+                        logoUrl = o.optString("logoUrl"),
+                        categoryId = o.optString("categoryId"),
+                        categoryName = o.optString("categoryName"),
+                        streamUrl = o.optString("streamUrl"),
+                        qualities = quals,
+                        extraCategoryIds = extras,
+                        epgId = o.optString("epgId"),
+                        isRadio = o.optBoolean("isRadio", false),
+                        isAdult = o.optBoolean("isAdult", false),
+                        currentShow = o.optString("currentShow"),
+                        nextShow = o.optString("nextShow")
+                    )
+                )
+            }
+
+            val vArr = root.optJSONArray("vods") ?: JSONArray()
+            val vods = ArrayList<VodItem>(vArr.length())
+            for (i in 0 until vArr.length()) {
+                val o = vArr.getJSONObject(i)
+                vods.add(
+                    VodItem(
+                        id = o.optString("id"),
+                        title = o.optString("title"),
+                        year = o.optString("year"),
+                        genre = o.optString("genre"),
+                        duration = o.optString("duration"),
+                        rating = o.optString("rating"),
+                        synopsis = o.optString("synopsis"),
+                        posterUrl = o.optString("posterUrl"),
+                        backdropUrl = o.optString("backdropUrl"),
+                        streamUrl = o.optString("streamUrl"),
+                        categoryId = o.optString("categoryId"),
+                        categoryName = o.optString("categoryName"),
+                        isSeries = o.optBoolean("isSeries", false),
+                        isKids = o.optBoolean("isKids", false),
+                        isDualAudio = o.optBoolean("isDualAudio", true),
+                        trailerYoutubeId = o.optString("trailerYoutubeId").ifBlank { null },
+                        trailerVideoUrl = o.optString("trailerVideoUrl").ifBlank { null },
+                        seasons = emptyMap<Int, List<VodEpisode>>()
+                    )
+                )
+            }
+
+            if (channels.isEmpty() && vods.isEmpty()) null
+            else CachedCatalog(expectedSourceKey, root.optLong("savedAtMs", 0L), cats, channels, vods)
+        }.getOrNull()
+    }
+}

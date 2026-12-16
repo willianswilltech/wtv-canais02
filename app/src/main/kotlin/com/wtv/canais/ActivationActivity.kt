@@ -215,15 +215,27 @@ class ActivationActivity : AppCompatActivity() {
         btn?.isEnabled = false
         btn?.text = "Carregando…"
         lifecycleScope.launch {
-            val res = DataRepository.loadActiveSource()
+            val res = DataRepository.loadActiveSource(forceRefresh = true) { lp ->
+                runOnUiThread {
+                    val summary = "Canais: ${lp.channelsCount} · Filmes: ${lp.moviesCount} · Séries: ${lp.seriesCount}"
+                    if (btn != null) btn.text = "${lp.percent}% · $summary"
+                    errorView.setTextColor(getColor(R.color.text))
+                    errorView.text = "${lp.stage} ($summary)"
+                    errorView.visibility = View.VISIBLE
+                }
+            }
             btn?.isEnabled = true
             if (btn != null && idleLabel.isNotBlank()) btn.text = idleLabel
+            errorView.setTextColor(0xFFFF6B7A.toInt())
             if (res.isSuccess) {
+                errorView.visibility = View.GONE
                 SessionStore.isActivated = true
                 SessionStore.planLabel = "VIP"
+                val movies = DataRepository.getMovies().size
+                val series = DataRepository.getSeries().size
                 Toast.makeText(
                     this@ActivationActivity,
-                    "Lista carregada (${DataRepository.channels.size} canais)!",
+                    "Carregado: ${DataRepository.channels.size} canais · $movies filmes · $series séries!",
                     Toast.LENGTH_SHORT
                 ).show()
                 proceedToApp()

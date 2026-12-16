@@ -415,12 +415,14 @@ class SettingsActivity : AppCompatActivity() {
     private fun reloadSource() {
         Toast.makeText(this, "Carregando catálogo…", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
-            val res = DataRepository.loadActiveSource()
+            val res = DataRepository.loadActiveSource(forceRefresh = true)
             renderItems()
             if (res.isSuccess) {
+                val movies = DataRepository.getMovies().size
+                val series = DataRepository.getSeries().size
                 Toast.makeText(
                     this@SettingsActivity,
-                    "Carregado: ${DataRepository.channels.size} canais e ${DataRepository.vods.size} títulos!",
+                    "Carregado: ${DataRepository.channels.size} canais · $movies filmes · $series séries!",
                     Toast.LENGTH_LONG
                 ).show()
             } else {

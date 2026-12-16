@@ -1,8 +1,8 @@
 {
-  "versionCode": 129,
-  "versionName": "2.4.19",
-  "apkUrl": "https://raw.githubusercontent.com/willianswilltech/wtv-canais02/main/dist/update/WTV-CANAIS-v2.4.19.apk",
-  "notes": "Foco automatico em Assistir, EPG ao navegar canais e sinopse em Filmes e Series",
+  "versionCode": 130,
+  "versionName": "2.4.20",
+  "apkUrl": "https://raw.githubusercontent.com/willianswilltech/wtv-canais02/main/dist/update/WTV-CANAIS-v2.4.20.apk",
+  "notes": "Abertura mais rapida com cache e contadores ao vivo de canais, filmes e series",
   "mandatory": false,
-  "sha256": "c75a34fd7b4c252247b570ec3696265f497511ab4a70e00917e00a7a7fed375c"
+  "sha256": "f9884614a40f75efd2574d8f98481ab0f9a305c4dc917a70f29bf7e68d939d33"
 }

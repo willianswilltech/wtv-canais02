@@ -2,7 +2,11 @@ package com.wtv.canais.data
 
 import com.wtv.canais.model.Category
 import com.wtv.canais.model.Channel
+import com.wtv.canais.model.LoadProgress
 import com.wtv.canais.model.VodItem
+import java.io.BufferedReader
+import java.io.Reader
+import java.io.StringReader
 
 data class M3uParseResult(
     val categories: List<Category>,
@@ -13,8 +17,16 @@ data class M3uParseResult(
 object M3uParser {
     private val attrRegex = Regex("""([a-zA-Z0-9_-]+)="([^"]*)"""")
 
-    fun parse(rawText: String): M3uParseResult {
-        val lines = rawText.lines()
+    fun parse(
+        rawText: String,
+        onProgress: ((LoadProgress) -> Unit)? = null
+    ): M3uParseResult = parseStream(StringReader(rawText), onProgress)
+
+    fun parseStream(
+        reader: Reader,
+        onProgress: ((LoadProgress) -> Unit)? = null
+    ): M3uParseResult {
+        val br = if (reader is BufferedReader) reader else BufferedReader(reader, 32 * 1024)
         val channels = mutableListOf<Channel>()
         val vods = mutableListOf<VodItem>()
         val catNames = linkedSetOf<String>()
@@ -22,12 +34,15 @@ object M3uParser {
         var currentTitle = ""
         var attrs = emptyMap<String, String>()
         var chNumber = 1
+        var moviesCount = 0
+        var seriesCount = 0
+        var totalParsed = 0
 
-        for (rawLine in lines) {
+        br.forEachLine { rawLine ->
             val line = rawLine.trim()
-            if (line.isEmpty()) continue
+            if (line.isEmpty()) return@forEachLine
             if (line.startsWith("#EXTINF", ignoreCase = true)) {
-                val map = mutableMapOf<String, String>()
+                val map = HashMap<String, String>(8)
                 attrRegex.findAll(line).forEach { m ->
                     map[m.groupValues[1].lowercase()] = m.groupValues[2]
                 }
@@ -55,6 +70,7 @@ object M3uParser {
                 if (isVod) {
                     val isSeries = lowerUrl.contains("/series/") || group.contains("série", true) || group.contains("serie", true)
                     val isKids = group.contains("kids", true) || group.contains("infantil", true) || group.contains("desenho", true)
+                    if (isSeries) seriesCount++ else moviesCount++
                     vods.add(
                         VodItem(
                             id = "m3u_vod_${vods.size + 1}",
@@ -93,10 +109,33 @@ object M3uParser {
                     )
                     chNumber++
                 }
+
+                totalParsed++
+                if (onProgress != null && totalParsed % 150 == 0) {
+                    onProgress(
+                        LoadProgress(
+                            stage = "Processando lista M3U…",
+                            percent = 65,
+                            channelsCount = channels.size,
+                            moviesCount = moviesCount,
+                            seriesCount = seriesCount
+                        )
+                    )
+                }
                 currentTitle = ""
                 attrs = emptyMap()
             }
         }
+
+        onProgress?.invoke(
+            LoadProgress(
+                stage = "Agrupando canais e qualidades…",
+                percent = 88,
+                channelsCount = channels.size,
+                moviesCount = moviesCount,
+                seriesCount = seriesCount
+            )
+        )
 
         val consolidated = ChannelQualityManager.consolidateChannels(channels)
         val categories = buildList {
@@ -107,6 +146,16 @@ object M3uParser {
                 add(Category("cat_${g.lowercase().replace(' ', '_')}", g, isAdult = adult))
             }
         }
+
+        onProgress?.invoke(
+            LoadProgress(
+                stage = "Catálogo pronto!",
+                percent = 100,
+                channelsCount = consolidated.size,
+                moviesCount = moviesCount,
+                seriesCount = seriesCount
+            )
+        )
         return M3uParseResult(categories, consolidated, vods)
     }
 }

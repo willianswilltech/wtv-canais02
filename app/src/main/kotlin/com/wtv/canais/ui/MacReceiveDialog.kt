@@ -172,13 +172,15 @@ object MacReceiveDialog {
         Toast.makeText(activity, "Lista recebida! Carregando canais…", Toast.LENGTH_SHORT).show()
         SessionStore.applyMacPayload(payload)
         activity.lifecycleScope.launch {
-            val loadRes = DataRepository.loadActiveSource()
+            val loadRes = DataRepository.loadActiveSource(forceRefresh = true)
             if (loadRes.isSuccess) {
                 server?.stop()
                 dialog?.dismiss()
+                val movies = DataRepository.getMovies().size
+                val series = DataRepository.getSeries().size
                 Toast.makeText(
                     activity,
-                    "Lista carregada com sucesso (${DataRepository.channels.size} canais)!",
+                    "Carregado: ${DataRepository.channels.size} canais · $movies filmes · $series séries!",
                     Toast.LENGTH_SHORT
                 ).show()
                 onPlaylistApplied()
