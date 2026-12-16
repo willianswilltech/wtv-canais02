@@ -1,0 +1,46 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}
+  #p{position:absolute;top:0;left:0;width:100%;height:100%}
+</style></head>
+<body>
+<div id="p"></div>
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+  var player;
+  function videoId() {
+    var m = /[?&]v=([A-Za-z0-9_-]{11})(?:&|$)/.exec(location.search);
+    return m ? m[1] : '';
+  }
+  function ccOn() { return /[?&]cc=1(?:&|$)/.test(location.search) ? 1 : 0; }
+  function onYouTubeIframeAPIReady() {
+    var id = videoId();
+    if (!id) { if (window.WtvTrailer) WtvTrailer.onError(2); return; }
+    player = new YT.Player('p', {
+      videoId: id,
+      playerVars: {
+        autoplay: 1, controls: 0, rel: 0, modestbranding: 1, playsinline: 1,
+        fs: 0, iv_load_policy: 3, enablejsapi: 1, origin: location.origin,
+        hl: 'pt-BR', cc_lang_pref: 'pt', cc_load_policy: ccOn()
+      },
+      events: {
+        onReady: function (e) { try { e.target.playVideo(); } catch (_) {} if (window.WtvTrailer) WtvTrailer.onReady(); },
+        onStateChange: function (e) { if (e.data === YT.PlayerState.ENDED && window.WtvTrailer) WtvTrailer.onEnded(); },
+        onError: function (e) { if (window.WtvTrailer) WtvTrailer.onError(e.data); }
+      }
+    });
+  }
+  window.wtvToggle = function () {
+    if (!player) return;
+    try {
+      var s = player.getPlayerState();
+      if (s === YT.PlayerState.PLAYING) { player.pauseVideo(); } else { player.playVideo(); }
+    } catch (_) {}
+  };
+  window.wtvSeek = function (d) {
+    if (!player) return;
+    try { player.seekTo(Math.max(0, player.getCurrentTime() + d), true); } catch (_) {}
+  };
+</script>
+</body></html>

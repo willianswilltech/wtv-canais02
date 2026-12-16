@@ -1,0 +1,74 @@
+package com.wtv.canais
+
+import com.wtv.canais.data.ChannelQualityManager
+import com.wtv.canais.data.DemoCatalog
+import com.wtv.canais.data.M3uParser
+import com.wtv.canais.model.QualityTier
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class M3uParserTest {
+    @Test
+    fun parsesAndGroupsQualityVariantsIntoSingleChannel() {
+        val sample = """
+            #EXTM3U
+            #EXTINF:-1 tvg-id="globo" tvg-chno="10" tvg-logo="https://img/1.png" group-title="Canais Abertos",Globo SP 4K
+            https://stream.example.com/globo_4k.m3u8
+            #EXTINF:-1 tvg-id="globo" tvg-chno="10" tvg-logo="https://img/1.png" group-title="Canais Abertos",Globo SP FHD
+            https://stream.example.com/globo_fhd.m3u8
+            #EXTINF:-1 tvg-id="globo" tvg-chno="10" tvg-logo="https://img/1.png" group-title="Canais Abertos",Globo SP HD
+            https://stream.example.com/globo_hd.m3u8
+            #EXTINF:-1 tvg-id="globo" tvg-chno="10" tvg-logo="https://img/1.png" group-title="Canais Abertos",Globo SP SD
+            https://stream.example.com/globo_sd.m3u8
+            #EXTINF:-1 tvg-logo="https://img/2.png" group-title="Filmes",Filme Teste
+            https://stream.example.com/movie/filme.mp4
+        """.trimIndent()
+
+        val res = M3uParser.parse(sample)
+        assertEquals(1, res.channels.size)
+        val ch = res.channels[0]
+        assertEquals(10, ch.number)
+        assertEquals("Globo SP", ch.name)
+        assertEquals("Canais Abertos", ch.categoryName)
+        assertEquals(4, ch.qualities.size)
+        assertEquals("https://stream.example.com/globo_4k.m3u8", ChannelQualityManager.selectOptionForTier(ch, QualityTier.Q4K).streamUrl)
+        assertEquals("https://stream.example.com/globo_fhd.m3u8", ChannelQualityManager.selectOptionForTier(ch, QualityTier.FHD).streamUrl)
+        assertEquals("https://stream.example.com/globo_hd.m3u8", ChannelQualityManager.selectOptionForTier(ch, QualityTier.HD).streamUrl)
+        assertEquals("https://stream.example.com/globo_sd.m3u8", ChannelQualityManager.selectOptionForTier(ch, QualityTier.SD).streamUrl)
+        assertEquals(1, res.vods.size)
+        assertEquals("Filme Teste", res.vods[0].title)
+    }
+
+    @Test
+    fun consolidatesBracketedAndCodecChannelVariants() {
+        val sample = """
+            #EXTM3U
+            #EXTINF:-1 group-title="Esportes",SporTV 2 [FHD]
+            https://stream.example.com/sportv2_fhd.m3u8
+            #EXTINF:-1 group-title="Esportes",SporTV 2 HD H265
+            https://stream.example.com/sportv2_hd.m3u8
+            #EXTINF:-1 group-title="Esportes",SporTV 2 (SD)
+            https://stream.example.com/sportv2_sd.m3u8
+        """.trimIndent()
+
+        val res = M3uParser.parse(sample)
+        assertEquals(1, res.channels.size)
+        assertEquals("SporTV 2", res.channels[0].name)
+        assertEquals(4, res.channels[0].qualities.size)
+        assertEquals("https://stream.example.com/sportv2_fhd.m3u8", ChannelQualityManager.selectOptionForTier(res.channels[0], QualityTier.FHD).streamUrl)
+        assertEquals("https://stream.example.com/sportv2_hd.m3u8", ChannelQualityManager.selectOptionForTier(res.channels[0], QualityTier.HD).streamUrl)
+        assertEquals("https://stream.example.com/sportv2_sd.m3u8", ChannelQualityManager.selectOptionForTier(res.channels[0], QualityTier.SD).streamUrl)
+    }
+
+    @Test
+    fun demoCatalogIsPopulatedWithGroupedQualities() {
+        assertTrue(DemoCatalog.channels.isNotEmpty())
+        assertEquals("Globo SP", DemoCatalog.channels.first().name)
+        assertEquals(4, DemoCatalog.channels.first().qualities.size)
+        assertTrue(DemoCatalog.vods.isNotEmpty())
+        assertTrue(DemoCatalog.sportGames.isNotEmpty())
+        val epg = DemoCatalog.buildDynamicEpg(DemoCatalog.channels.first())
+        assertEquals(6, epg.size)
+    }
+}

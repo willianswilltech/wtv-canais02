@@ -1,0 +1,236 @@
+package com.wtv.canais.data
+
+import android.util.Base64
+import com.wtv.canais.model.Category
+import com.wtv.canais.model.Channel
+import com.wtv.canais.model.EpgProgram
+import com.wtv.canais.model.VodEpisode
+import com.wtv.canais.model.VodItem
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+data class XtreamCatalogResult(
+    val categories: List<Category>,
+    val channels: List<Channel>,
+    val vods: List<VodItem>
+)
+
+object XtreamClient {
+    val http = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
+    private fun getString(url: String): String {
+        val req = Request.Builder().url(url).header("User-Agent", "WTVCanais/2.4.15").build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+            return resp.body?.string() ?: ""
+        }
+    }
+
+    fun fetchText(url: String): String = getString(url)
+
+    fun loadCatalog(server: String, user: String, pass: String): XtreamCatalogResult {
+        val base = server.trimEnd('/')
+        val auth = "$base/player_api.php?username=$user&password=$pass"
+        val authJson = JSONObject(getString(auth))
+        val userInfo = authJson.optJSONObject("user_info")
+        if (userInfo != null && userInfo.optInt("auth", 1) == 0) {
+            throw IllegalStateException("Usuário ou senha inválidos")
+        }
+
+        // Live categories
+        val liveCatMap = linkedMapOf<String, String>()
+        runCatching {
+            val arr = JSONArray(getString("$auth&action=get_live_categories"))
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                liveCatMap[o.optString("category_id")] = o.optString("category_name")
+            }
+        }
+
+        // Live streams
+        val channels = mutableListOf<Channel>()
+        runCatching {
+            val arr = JSONArray(getString("$auth&action=get_live_streams"))
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val sid = o.optString("stream_id")
+                val catId = o.optString("category_id", "0")
+                val catName = liveCatMap[catId] ?: "Geral"
+                val name = o.optString("name", "Canal ${i + 1}")
+                val isAdult = o.optInt("is_adult", 0) == 1 || catName.contains("adult", true) || catName.contains("+18")
+                channels.add(
+                    Channel(
+                        id = "xt_$sid",
+                        number = o.optInt("num", i + 1),
+                        name = name,
+                        logoUrl = o.optString("stream_icon"),
+                        categoryId = "xt_cat_$catId",
+                        categoryName = catName,
+                        streamUrl = "$base/live/$user/$pass/$sid.m3u8",
+                        backupUrls = listOf("TS Direct" to "$base/live/$user/$pass/$sid.ts"),
+                        epgId = o.optString("epg_channel_id", sid),
+                        isAdult = isAdult,
+                        currentShow = "Programação ao vivo",
+                        nextShow = "Clique em › para ver o guia"
+                    )
+                )
+            }
+        }
+
+        val categories = buildList {
+            add(Category("fav", "★ FAVORITOS", isFavorites = true))
+            add(Category("all", "Todos"))
+            liveCatMap.forEach { (id, name) ->
+                add(Category("xt_cat_$id", name, isAdult = name.contains("adult", true) || name.contains("+18")))
+            }
+        }
+
+        val vods = mutableListOf<VodItem>()
+        val vodCatMap = linkedMapOf<String, String>()
+        runCatching {
+            val arr = JSONArray(getString("$auth&action=get_vod_categories"))
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                vodCatMap[o.optString("category_id")] = o.optString("category_name")
+            }
+        }
+        runCatching {
+            val arr = JSONArray(getString("$auth&action=get_vod_streams"))
+            for (i in 0 until minOf(arr.length(), 200)) {
+                val o = arr.getJSONObject(i)
+                val sid = o.optString("stream_id")
+                val ext = o.optString("container_extension", "mp4").ifBlank { "mp4" }
+                val catId = o.optString("category_id", "0")
+                val catName = vodCatMap[catId] ?: "Filmes"
+                vods.add(
+                    VodItem(
+                        id = "xt_vod_$sid",
+                        title = o.optString("name"),
+                        year = "",
+                        genre = catName,
+                        duration = "Filme",
+                        rating = o.optString("rating", "8.0"),
+                        synopsis = "Disponível no catálogo sob demanda.",
+                        posterUrl = o.optString("stream_icon"),
+                        backdropUrl = o.optString("stream_icon"),
+                        streamUrl = "$base/movie/$user/$pass/$sid.$ext",
+                        categoryId = "xt_vod_cat_$catId",
+                        categoryName = catName,
+                        isSeries = false,
+                        isKids = catName.contains("kids", true) || catName.contains("infantil", true)
+                    )
+                )
+            }
+        }
+
+        val seriesCatMap = linkedMapOf<String, String>()
+        runCatching {
+            val arr = JSONArray(getString("$auth&action=get_series_categories"))
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                seriesCatMap[o.optString("category_id")] = o.optString("category_name")
+            }
+        }
+        runCatching {
+            val arr = JSONArray(getString("$auth&action=get_series"))
+            for (i in 0 until minOf(arr.length(), 120)) {
+                val o = arr.getJSONObject(i)
+                val sid = o.optString("series_id")
+                val catId = o.optString("category_id", "0")
+                val catName = seriesCatMap[catId] ?: "Séries"
+                vods.add(
+                    VodItem(
+                        id = "xt_ser_$sid",
+                        title = o.optString("name"),
+                        year = o.optString("releaseDate").take(4),
+                        genre = o.optString("genre", catName),
+                        duration = "Série",
+                        rating = o.optString("rating", "8.5"),
+                        synopsis = o.optString("plot", "Série disponível no catálogo."),
+                        posterUrl = o.optString("cover"),
+                        backdropUrl = o.optJSONArray("backdrop_path")?.optString(0) ?: o.optString("cover"),
+                        streamUrl = "",
+                        categoryId = "xt_ser_cat_$catId",
+                        categoryName = catName,
+                        isSeries = true,
+                        isKids = catName.contains("kids", true) || catName.contains("infantil", true)
+                    )
+                )
+            }
+        }
+
+        val consolidated = ChannelQualityManager.consolidateChannels(channels)
+        return XtreamCatalogResult(categories, consolidated, vods)
+    }
+
+    fun fetchSeriesEpisodes(server: String, user: String, pass: String, seriesId: String): Map<Int, List<VodEpisode>> {
+        val rawId = seriesId.removePrefix("xt_ser_")
+        val base = server.trimEnd('/')
+        val json = JSONObject(getString("$base/player_api.php?username=$user&password=$pass&action=get_series_info&series_id=$rawId"))
+        val episodesObj = json.optJSONObject("episodes") ?: return emptyMap()
+        val out = sortedMapOf<Int, MutableList<VodEpisode>>()
+        val keys = episodesObj.keys()
+        while (keys.hasNext()) {
+            val sKey = keys.next()
+            val sNum = sKey.toIntOrNull() ?: 1
+            val arr = episodesObj.optJSONArray(sKey) ?: continue
+            val list = out.getOrPut(sNum) { mutableListOf() }
+            for (i in 0 until arr.length()) {
+                val e = arr.getJSONObject(i)
+                val epId = e.optString("id")
+                val ext = e.optString("container_extension", "mp4").ifBlank { "mp4" }
+                val info = e.optJSONObject("info")
+                list.add(
+                    VodEpisode(
+                        id = "xt_ep_$epId",
+                        season = sNum,
+                        episodeNumber = e.optInt("episode_num", i + 1),
+                        title = e.optString("title", "Episódio ${i + 1}"),
+                        durationMin = info?.optInt("duration_secs", 2700)?.div(60) ?: 45,
+                        streamUrl = "$base/series/$user/$pass/$epId.$ext",
+                        thumbUrl = info?.optString("movie_image") ?: "",
+                        synopsis = info?.optString("plot") ?: ""
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun fetchShortEpg(server: String, user: String, pass: String, streamId: String): List<EpgProgram> {
+        val rawId = streamId.removePrefix("xt_")
+        val base = server.trimEnd('/')
+        val json = JSONObject(getString("$base/player_api.php?username=$user&password=$pass&action=get_short_epg&stream_id=$rawId&limit=12"))
+        val arr = json.optJSONArray("epg_listings") ?: return emptyList()
+        val list = mutableListOf<EpgProgram>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val titleRaw = o.optString("title")
+            val descRaw = o.optString("description")
+            val title = runCatching { String(Base64.decode(titleRaw, Base64.DEFAULT)) }.getOrDefault(titleRaw)
+            val desc = runCatching { String(Base64.decode(descRaw, Base64.DEFAULT)) }.getOrDefault(descRaw)
+            val startSec = o.optLong("start_timestamp", 0L)
+            val stopSec = o.optLong("stop_timestamp", 0L)
+            if (startSec > 0 && stopSec > startSec) {
+                list.add(
+                    EpgProgram(
+                        id = o.optString("id", "epg_$i"),
+                        channelId = streamId,
+                        title = title,
+                        description = desc,
+                        startMs = startSec * 1000L,
+                        endMs = stopSec * 1000L
+                    )
+                )
+            }
+        }
+        return list
+    }
+}

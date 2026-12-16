@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="40dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/poppins_bold"
+                android:text="Assinatura expirada"
+                android:textColor="@color/text"
+                android:textSize="28sp" />
+
+            <TextView
+                android:layout_width="360dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center"
+                android:text="Sua assinatura venceu. Insira um novo código ou renove pelo painel de planos."
+                android:textColor="@color/muted"
+                android:textSize="14.5sp" />
+
+            <EditText
+                android:id="@+id/exp_code_input"
+                android:layout_width="320dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:background="@drawable/bg_search"
+                android:gravity="center"
+                android:hint="XXXX-XXXX-XXXX"
+                android:inputType="textCapCharacters"
+                android:letterSpacing="0.15"
+                android:maxLength="14"
+                android:padding="14dp"
+                android:textColor="@color/text"
+                android:textColorHint="#FF555566"
+                android:textSize="20sp" />
+
+            <Button
+                android:id="@+id/exp_renew_btn"
+                android:layout_width="240dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:background="@drawable/bg_btn_primary"
+                android:focusable="true"
+                android:text="Renovar"
+                android:textAllCaps="false"
+                android:textColor="@color/text"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/exp_plans_btn"
+                android:layout_width="240dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_btn_ghost"
+                android:focusable="true"
+                android:text="Ver planos Pix"
+                android:textAllCaps="false"
+                android:textColor="@color/text" />
+
+            <TextView
+                android:id="@+id/exp_back_btn"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:background="@drawable/item_focus_bg"
+                android:focusable="true"
+                android:padding="10dp"
+                android:text="Voltar"
+                android:textColor="@color/muted"
+                android:textSize="14sp" />
+        </LinearLayout>
+    </ScrollView>
+</FrameLayout>

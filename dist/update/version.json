@@ -1,0 +1,8 @@
+{
+  "versionCode": 126,
+  "versionName": "2.4.16",
+  "apkUrl": "https://raw.githubusercontent.com/willianswilltech/wtv-canais02/main/dist/update/WTV-CANAIS-v2.4.16.apk",
+  "notes": "Atualização do aplicativo WTV Canais com melhorias e correções.",
+  "mandatory": false,
+  "sha256": "2f097154b88c58f353bff8b65a936d13d57c983f9836ce98a456c1166a69414b"
+}

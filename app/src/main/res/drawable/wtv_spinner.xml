@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_wtv_spinner_base">
+    <target
+        android:name="ring"
+        android:animation="@animator/wtv_spinner_rotate" />
+</animated-vector>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#FF0B0E14</color>
+    <color name="accent">#FFE41929</color>
+    <color name="accent2">#FFC91923</color>
+    <color name="accent_dim">#FF5B0B10</color>
+    <color name="panel">#D2121216</color>
+    <color name="panel_soft">#96101014</color>
+    <color name="text">#FFFFFFFF</color>
+    <color name="muted">#FF9AA6B5</color>
+    <color name="transparent">#00000000</color>
+    <color name="luma_boot_bg">#FF150609</color>
+
+    <color name="kids_bg1">#FF1E88E5</color>
+    <color name="kids_bg2">#FF26C6DA</color>
+    <color name="kids_accent">#FFFFC107</color>
+    <color name="kids_accent2">#FFFF7043</color>
+    <color name="kids_card">#FFFFFFFF</color>
+    <color name="kids_text">#FFFFFFFF</color>
+    <color name="kids_text_dark">#FF263238</color>
+</resources>
