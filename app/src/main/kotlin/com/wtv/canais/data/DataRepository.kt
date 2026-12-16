@@ -1,6 +1,8 @@
 package com.wtv.canais.data
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import com.wtv.canais.model.Category
 import com.wtv.canais.model.Channel
 import com.wtv.canais.model.EpgProgram
@@ -11,18 +13,23 @@ import com.wtv.canais.model.SportGame
 import com.wtv.canais.model.StandingRow
 import com.wtv.canais.model.VodEpisode
 import com.wtv.canais.model.VodItem
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 
 object DataRepository {
     private var appContext: Context? = null
     private val epgCache = ConcurrentHashMap<String, List<EpgProgram>>()
     private val vodDetailCache = ConcurrentHashMap<String, VodItem>()
     private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val catalogListeners = CopyOnWriteArrayList<() -> Unit>()
+    private val loadGeneration = AtomicLong(0L)
 
     @Volatile
     private var m3uEpgUrls: List<String> = emptyList()
@@ -30,11 +37,17 @@ object DataRepository {
     private var xmltvIndex: XmltvIndex? = null
     @Volatile
     private var xmltvLoadedForKey: String = ""
+    @Volatile
+    var isVodLoadingInBackground: Boolean = false
+        private set
 
+    @Volatile
     var categories: List<Category> = DemoCatalog.categories
         private set
+    @Volatile
     var channels: List<Channel> = DemoCatalog.channels
         private set
+    @Volatile
     var vods: List<VodItem> = DemoCatalog.vods
         private set
     var sportGames: List<SportGame> = DemoCatalog.sportGames
@@ -51,6 +64,25 @@ object DataRepository {
         appContext = context.applicationContext
     }
 
+    fun addCatalogListener(listener: () -> Unit) {
+        catalogListeners.addIfAbsent(listener)
+    }
+
+    fun removeCatalogListener(listener: () -> Unit) {
+        catalogListeners.remove(listener)
+    }
+
+    private fun notifyCatalogUpdated() {
+        if (catalogListeners.isEmpty()) return
+        try {
+            Handler(Looper.getMainLooper()).post {
+                catalogListeners.forEach { runCatching { it() } }
+            }
+        } catch (_: Throwable) {
+            catalogListeners.forEach { runCatching { it() } }
+        }
+    }
+
     fun currentSourceKey(): String = when (SessionStore.sourceMode) {
         SourceMode.DEMO -> "demo"
         SourceMode.M3U_URL -> "m3u:${SessionStore.m3uUrl}"
@@ -63,11 +95,26 @@ object DataRepository {
             loadDemo(onProgress)
             return@withContext true
         }
-        val cached = CatalogCache.load(appContext?.cacheDir, currentSourceKey()) ?: return@withContext false
-        categories = cached.categories
-        channels = cached.channels
-        vods = cached.vods
-        m3uEpgUrls = cached.epgUrls
+        val key = currentSourceKey()
+        val live = CatalogCache.loadLive(appContext?.cacheDir, key) ?: return@withContext false
+        categories = live.categories
+        channels = live.channels
+        m3uEpgUrls = live.epgUrls
+        if (live.vods.isNotEmpty()) {
+            vods = live.vods
+            isVodLoadingInBackground = false
+        } else {
+            vods = emptyList()
+            isVodLoadingInBackground = true
+            bgScope.launch {
+                val cachedVods = CatalogCache.loadVods(appContext?.cacheDir, key)
+                if (currentSourceKey() == key && cachedVods.isNotEmpty() && vods.isEmpty()) {
+                    vods = cachedVods
+                    isVodLoadingInBackground = false
+                    notifyCatalogUpdated()
+                }
+            }
+        }
         preloadXmltvInBackground()
         onProgress?.invoke(
             LoadProgress(
@@ -83,66 +130,181 @@ object DataRepository {
 
     fun refreshInBackground() {
         bgScope.launch {
-            loadActiveSource(forceRefresh = true)
+            loadActiveSourceInternal(forceRefresh = true, preserveExistingVods = true, onProgress = null)
         }
     }
 
     suspend fun loadActiveSource(
         forceRefresh: Boolean = true,
         onProgress: ((LoadProgress) -> Unit)? = null
+    ): Result<Unit> = loadActiveSourceInternal(forceRefresh, preserveExistingVods = false, onProgress = onProgress)
+
+    private suspend fun loadActiveSourceInternal(
+        forceRefresh: Boolean,
+        preserveExistingVods: Boolean,
+        onProgress: ((LoadProgress) -> Unit)?
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            lastLoadError = null
-            if (!forceRefresh && tryLoadCacheForBoot(onProgress)) {
-                return@runCatching
+        lastLoadError = null
+        if (!forceRefresh && tryLoadCacheForBoot(onProgress)) {
+            return@withContext Result.success(Unit)
+        }
+
+        when (SessionStore.sourceMode) {
+            SourceMode.DEMO -> {
+                isVodLoadingInBackground = false
+                loadDemo(onProgress)
+                notifyCatalogUpdated()
+                return@withContext Result.success(Unit)
             }
-            when (SessionStore.sourceMode) {
-                SourceMode.DEMO -> loadDemo(onProgress)
-                SourceMode.M3U_URL -> {
-                    val url = SessionStore.m3uUrl
-                    if (url.isBlank()) throw IllegalStateException("URL M3U não configurada")
-                    val parsed = XtreamClient.fetchAndParseM3u(url, onProgress)
-                    applyParsedM3u(parsed, onProgress)
-                    CatalogCache.save(appContext?.cacheDir, currentSourceKey(), categories, channels, vods, m3uEpgUrls)
-                }
-                SourceMode.M3U_TEXT -> {
+            SourceMode.M3U_TEXT -> {
+                return@withContext runCatching {
                     val text = SessionStore.m3uText
                     if (text.isBlank()) throw IllegalStateException("Lista M3U vazia")
                     val parsed = M3uParser.parse(text, onProgress)
                     applyParsedM3u(parsed, onProgress)
+                    isVodLoadingInBackground = false
                     CatalogCache.save(appContext?.cacheDir, currentSourceKey(), categories, channels, vods, m3uEpgUrls)
-                }
-                SourceMode.XTREAM -> {
-                    val srv = SessionStore.xtreamServer
-                    val usr = SessionStore.xtreamUser
-                    val pwd = SessionStore.xtreamPass
-                    if (srv.isBlank() || usr.isBlank()) {
-                        throw IllegalStateException("Dados Xtream incompletos")
-                    }
-                    val res = XtreamClient.loadCatalog(srv, usr, pwd, onProgress)
-                    if (res.channels.isEmpty() && res.vods.isEmpty()) {
-                        throw IllegalStateException("Nenhum canal encontrado no servidor Xtream")
-                    }
-                    categories = res.categories
-                    channels = res.channels
-                    vods = if (res.vods.isNotEmpty()) res.vods else DemoCatalog.vods
-                    CatalogCache.save(appContext?.cacheDir, currentSourceKey(), categories, channels, vods)
-                    preloadXmltvInBackground()
-                    onProgress?.invoke(
-                        LoadProgress(
-                            stage = "Catálogo pronto!",
-                            percent = 100,
-                            channelsCount = channels.size,
-                            moviesCount = vods.count { !it.isSeries },
-                            seriesCount = vods.count { it.isSeries }
-                        )
-                    )
+                    notifyCatalogUpdated()
+                }.onFailure { err ->
+                    lastLoadError = err.message ?: "Erro ao carregar catálogo"
+                    if (channels.isEmpty()) loadDemo(onProgress)
                 }
             }
-        }.onFailure { err ->
-            lastLoadError = err.message ?: "Erro ao carregar catálogo"
-            if (channels.isEmpty()) loadDemo(onProgress)
+            SourceMode.M3U_URL, SourceMode.XTREAM -> Unit
         }
+
+        val gen = loadGeneration.incrementAndGet()
+        val sourceKey = currentSourceKey()
+        val entrySignal = CompletableDeferred<Result<Unit>>()
+
+        bgScope.launch {
+            var entryCompleted = false
+            try {
+                when (SessionStore.sourceMode) {
+                    SourceMode.M3U_URL -> {
+                        val url = SessionStore.m3uUrl
+                        if (url.isBlank()) throw IllegalStateException("URL M3U não configurada")
+                        val parsed = XtreamClient.fetchAndParseM3u(
+                            url = url,
+                            onProgress = onProgress,
+                            onLiveSnapshotReady = { snap ->
+                                if (loadGeneration.get() != gen) return@fetchAndParseM3u
+                                if (snap.channels.isNotEmpty()) {
+                                    categories = snap.categories
+                                    channels = snap.channels
+                                    if (!preserveExistingVods || snap.vods.isNotEmpty()) {
+                                        vods = snap.vods
+                                    }
+                                    m3uEpgUrls = snap.epgUrls
+                                    isVodLoadingInBackground = true
+                                    xmltvIndex = null
+                                    xmltvLoadedForKey = ""
+                                    preloadXmltvInBackground()
+                                    notifyCatalogUpdated()
+                                    if (!entryCompleted) {
+                                        entryCompleted = true
+                                        entrySignal.complete(Result.success(Unit))
+                                    }
+                                }
+                            },
+                            onVodBatchUpdate = { snap ->
+                                if (loadGeneration.get() != gen) return@fetchAndParseM3u
+                                categories = snap.categories
+                                channels = snap.channels
+                                vods = snap.vods
+                                m3uEpgUrls = snap.epgUrls
+                                notifyCatalogUpdated()
+                            }
+                        )
+                        if (loadGeneration.get() != gen) return@launch
+                        applyParsedM3u(parsed, onProgress)
+                        isVodLoadingInBackground = false
+                        CatalogCache.save(appContext?.cacheDir, sourceKey, categories, channels, vods, m3uEpgUrls)
+                        notifyCatalogUpdated()
+                        if (!entryCompleted) {
+                            entryCompleted = true
+                            entrySignal.complete(Result.success(Unit))
+                        }
+                    }
+                    SourceMode.XTREAM -> {
+                        val srv = SessionStore.xtreamServer
+                        val usr = SessionStore.xtreamUser
+                        val pwd = SessionStore.xtreamPass
+                        if (srv.isBlank() || usr.isBlank()) {
+                            throw IllegalStateException("Dados Xtream incompletos")
+                        }
+                        val res = XtreamClient.loadCatalogProgressive(
+                            server = srv,
+                            user = usr,
+                            pass = pwd,
+                            onProgress = onProgress,
+                            onLiveReady = { liveRes ->
+                                if (loadGeneration.get() != gen) return@loadCatalogProgressive
+                                if (liveRes.channels.isNotEmpty()) {
+                                    categories = liveRes.categories
+                                    channels = liveRes.channels
+                                    if (!preserveExistingVods) {
+                                        vods = emptyList()
+                                    }
+                                    isVodLoadingInBackground = true
+                                    preloadXmltvInBackground()
+                                    notifyCatalogUpdated()
+                                    if (!entryCompleted) {
+                                        entryCompleted = true
+                                        entrySignal.complete(Result.success(Unit))
+                                    }
+                                }
+                            },
+                            onMoviesReady = { movies ->
+                                if (loadGeneration.get() != gen) return@loadCatalogProgressive
+                                if (movies.isNotEmpty() || !preserveExistingVods) {
+                                    vods = movies
+                                    notifyCatalogUpdated()
+                                }
+                            }
+                        )
+                        if (loadGeneration.get() != gen) return@launch
+                        if (res.channels.isEmpty() && res.vods.isEmpty()) {
+                            throw IllegalStateException("Nenhum canal encontrado no servidor Xtream")
+                        }
+                        categories = res.categories
+                        channels = res.channels
+                        vods = if (res.vods.isNotEmpty()) res.vods else DemoCatalog.vods
+                        isVodLoadingInBackground = false
+                        CatalogCache.save(appContext?.cacheDir, sourceKey, categories, channels, vods)
+                        preloadXmltvInBackground()
+                        onProgress?.invoke(
+                            LoadProgress(
+                                stage = "Catálogo pronto!",
+                                percent = 100,
+                                channelsCount = channels.size,
+                                moviesCount = vods.count { !it.isSeries },
+                                seriesCount = vods.count { it.isSeries }
+                            )
+                        )
+                        notifyCatalogUpdated()
+                        if (!entryCompleted) {
+                            entryCompleted = true
+                            entrySignal.complete(Result.success(Unit))
+                        }
+                    }
+                    else -> Unit
+                }
+            } catch (err: Throwable) {
+                if (loadGeneration.get() == gen) {
+                    isVodLoadingInBackground = false
+                    lastLoadError = err.message ?: "Erro ao carregar catálogo"
+                    if (channels.isEmpty()) loadDemo(onProgress)
+                    notifyCatalogUpdated()
+                    if (!entryCompleted) {
+                        entryCompleted = true
+                        entrySignal.complete(Result.failure(err))
+                    }
+                }
+            }
+        }
+
+        entrySignal.await()
     }
 
     private fun applyParsedM3u(parsed: M3uParseResult, onProgress: ((LoadProgress) -> Unit)? = null) {

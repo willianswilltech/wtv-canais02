@@ -26,7 +26,9 @@ object M3uParser {
 
     fun parseStream(
         reader: Reader,
-        onProgress: ((LoadProgress) -> Unit)? = null
+        onProgress: ((LoadProgress) -> Unit)? = null,
+        onLiveSnapshotReady: ((M3uParseResult) -> Unit)? = null,
+        onVodBatchUpdate: ((M3uParseResult) -> Unit)? = null
     ): M3uParseResult {
         val br = if (reader is BufferedReader) reader else BufferedReader(reader, 32 * 1024)
         val channels = mutableListOf<Channel>()
@@ -40,6 +42,7 @@ object M3uParser {
         var moviesCount = 0
         var seriesCount = 0
         var totalParsed = 0
+        var sentLiveSnapshot = false
 
         br.forEachLine { rawLine ->
             val line = rawLine.trim()
@@ -136,6 +139,16 @@ object M3uParser {
                         )
                     )
                 }
+
+                if (onLiveSnapshotReady != null && !sentLiveSnapshot &&
+                    ((isVod && channels.size >= 15) || (totalParsed >= 1500 && channels.isNotEmpty()))
+                ) {
+                    sentLiveSnapshot = true
+                    onLiveSnapshotReady(buildSnapshot(catNames, channels, vods, epgUrls))
+                } else if (onVodBatchUpdate != null && sentLiveSnapshot && vods.isNotEmpty() && vods.size % 2500 == 0) {
+                    onVodBatchUpdate(buildSnapshot(catNames, channels, vods, epgUrls))
+                }
+
                 currentTitle = ""
                 attrs = emptyMap()
             }
@@ -151,25 +164,35 @@ object M3uParser {
             )
         )
 
-        val consolidated = ChannelQualityManager.consolidateChannels(channels)
-        val categories = buildList {
-            add(Category("fav", "★ FAVORITOS", isFavorites = true))
-            add(Category("all", "Todos"))
-            catNames.forEach { g ->
-                val adult = g.contains("adult", true) || g.contains("+18")
-                add(Category("cat_${g.lowercase().replace(' ', '_')}", g, isAdult = adult))
-            }
-        }
+        val result = buildSnapshot(catNames, channels, vods, epgUrls)
 
         onProgress?.invoke(
             LoadProgress(
                 stage = "Catálogo pronto!",
                 percent = 100,
-                channelsCount = consolidated.size,
+                channelsCount = result.channels.size,
                 moviesCount = moviesCount,
                 seriesCount = seriesCount
             )
         )
-        return M3uParseResult(categories, consolidated, vods, epgUrls.toList())
+        return result
+    }
+
+    private fun buildSnapshot(
+        catNames: Collection<String>,
+        channels: List<Channel>,
+        vods: List<VodItem>,
+        epgUrls: Collection<String>
+    ): M3uParseResult {
+        val consolidated = ChannelQualityManager.consolidateChannels(channels.toList())
+        val categories = buildList {
+            add(Category("fav", "★ FAVORITOS", isFavorites = true))
+            add(Category("all", "Todos"))
+            catNames.toList().forEach { g ->
+                val adult = g.contains("adult", true) || g.contains("+18")
+                add(Category("cat_${g.lowercase().replace(' ', '_')}", g, isAdult = adult))
+            }
+        }
+        return M3uParseResult(categories, consolidated, vods.toList(), epgUrls.toList())
     }
 }

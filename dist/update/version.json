@@ -1,8 +1,8 @@
 {
-  "versionCode": 133,
-  "versionName": "2.4.23",
-  "apkUrl": "https://raw.githubusercontent.com/willianswilltech/wtv-canais02/main/dist/update/WTV-CANAIS-v2.4.23.apk",
-  "notes": "Corrige abertura do EPG em qualquer tela, EPG em links M3U e remove pisca do cursor",
+  "versionCode": 134,
+  "versionName": "2.4.24",
+  "apkUrl": "https://raw.githubusercontent.com/willianswilltech/wtv-canais02/main/dist/update/WTV-CANAIS-v2.4.24.apk",
+  "notes": "Abertura imediata do app com carregamento de series e filmes em segundo plano",
   "mandatory": false,
-  "sha256": "a135f70e04a1364b08c1054aa0729f980a378bcc5d395edfdc8d5363d5902f0f"
+  "sha256": "d79228e0041f13ad60477d949e9107b9f3659787b43e6e16eeba9582571751f0"
 }

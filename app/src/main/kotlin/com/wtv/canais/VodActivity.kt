@@ -60,6 +60,11 @@ class VodActivity : AppCompatActivity() {
     private var currentEpisode: VodEpisode? = null
     private var previewedVod: VodItem? = null
     private var previewEnrichJob: Job? = null
+    private val catalogListener: () -> Unit = {
+        if (!isFinishing && !isDestroyed) {
+            refreshBrowseFromRepo()
+        }
+    }
 
     private lateinit var catAdapter: VodCatAdapter
     private lateinit var posterAdapter: VodPosterAdapter
@@ -102,6 +107,7 @@ class VodActivity : AppCompatActivity() {
 
         setupBrowse()
         setupDetailAndPlayer()
+        DataRepository.addCatalogListener(catalogListener)
 
         val targetId = intent.getStringExtra(EXTRA_VOD_ID)
         if (!targetId.isNullOrBlank()) {
@@ -121,6 +127,7 @@ class VodActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        DataRepository.removeCatalogListener(catalogListener)
         handler.removeCallbacks(progressTicker)
         navBar.release()
         player?.release()
@@ -161,6 +168,17 @@ class VodActivity : AppCompatActivity() {
         refreshGrid()
     }
 
+    private fun refreshBrowseFromRepo() {
+        val all = if (isSeriesMode) DataRepository.getSeries() else DataRepository.getMovies()
+        val cats = buildList {
+            add("Todos")
+            add("★ Favoritos")
+            addAll(all.map { it.categoryName }.distinct())
+        }
+        catAdapter.updateCategories(cats)
+        refreshGrid()
+    }
+
     private fun refreshGrid() {
         val base = if (isSeriesMode) DataRepository.getSeries() else DataRepository.getMovies()
         val favs = SessionStore.getFavoriteVodIds()
@@ -172,7 +190,17 @@ class VodActivity : AppCompatActivity() {
         val q = findViewById<EditText>(R.id.vod_search_input).text?.toString()?.trim()?.lowercase().orEmpty()
         val filtered = if (q.isEmpty()) byCat else byCat.filter { it.title.lowercase().contains(q) }
         posterAdapter.update(filtered)
-        findViewById<View>(R.id.vod_empty_text).visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+        val emptyView = findViewById<TextView>(R.id.vod_empty_text)
+        if (filtered.isEmpty()) {
+            emptyView.text = if (DataRepository.isVodLoadingInBackground) {
+                "Carregando ${if (isSeriesMode) "séries" else "filmes"} em segundo plano…"
+            } else {
+                "Nenhum título encontrado."
+            }
+            emptyView.visibility = View.VISIBLE
+        } else {
+            emptyView.visibility = View.GONE
+        }
         updatePreviewBanner(filtered.firstOrNull())
     }
 
@@ -521,12 +549,18 @@ class VodActivity : AppCompatActivity() {
 
     // Adapters
     private class VodCatAdapter(
-        private val items: List<String>,
+        private var items: List<String>,
         private var selected: String,
         private val onClick: (String) -> Unit
     ) : RecyclerView.Adapter<VodCatAdapter.VH>() {
         class VH(v: View) : RecyclerView.ViewHolder(v) {
             val tv: TextView = v.findViewById(R.id.vod_cat_name)
+        }
+
+        fun updateCategories(newItems: List<String>) {
+            if (items == newItems) return
+            items = newItems
+            notifyDataSetChanged()
         }
 
         fun setSelected(c: String) {

@@ -117,8 +117,20 @@ class MainActivity : AppCompatActivity() {
     private var currentEpg: List<EpgProgram> = emptyList()
     private var guidePreviewChannel: Channel? = null
     private var epgPreviewJob: Job? = null
-    private val unlockedAdultCats = mutableSetOf<String>()
+    private var unlockedAdultCats = mutableSetOf<String>()
     private var selectedLeagueFilter = "Todos os esportes"
+    private var lastHomeCountsKey = ""
+    private val catalogListener: () -> Unit = {
+        if (!isFinishing && !isDestroyed) {
+            val newKey = "${DataRepository.channels.size}|${DataRepository.getMovies().size}|${DataRepository.getSeries().size}"
+            if (activeTab == NavTabId.HOME && newKey != lastHomeCountsKey) {
+                buildHomeContent()
+            }
+            if (activeTab == NavTabId.LIVE) {
+                refreshChannelList()
+            }
+        }
+    }
 
     private val handler = Handler(Looper.getMainLooper())
     private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
@@ -143,6 +155,7 @@ class MainActivity : AppCompatActivity() {
         setupLiveLists()
         setupSports()
         handleIntent(intent)
+        DataRepository.addCatalogListener(catalogListener)
         checkForUpdatesOnLaunch()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -181,6 +194,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        DataRepository.removeCatalogListener(catalogListener)
         handler.removeCallbacks(hideOsdRunnable)
         handler.removeCallbacks(adaptiveMonitorRunnable)
         navBar.release()
@@ -432,6 +446,9 @@ class MainActivity : AppCompatActivity() {
     private fun buildHomeContent() {
         val heroVod = DataRepository.vods.firstOrNull()
         val heroCh = DataRepository.channels.firstOrNull()
+        val moviesList = DataRepository.getMovies()
+        val seriesList = DataRepository.getSeries()
+        lastHomeCountsKey = "${DataRepository.channels.size}|${moviesList.size}|${seriesList.size}"
         val heroTitle = findViewById<TextView>(R.id.hero_title)
         val heroMeta = findViewById<TextView>(R.id.hero_meta)
         val heroDesc = findViewById<TextView>(R.id.hero_desc)

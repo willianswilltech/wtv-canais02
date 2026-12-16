@@ -45,14 +45,19 @@ object XtreamClient {
 
     fun fetchText(url: String): String = getString(url)
 
-    fun fetchAndParseM3u(url: String, onProgress: ((LoadProgress) -> Unit)? = null): M3uParseResult {
+    fun fetchAndParseM3u(
+        url: String,
+        onProgress: ((LoadProgress) -> Unit)? = null,
+        onLiveSnapshotReady: ((M3uParseResult) -> Unit)? = null,
+        onVodBatchUpdate: ((M3uParseResult) -> Unit)? = null
+    ): M3uParseResult {
         onProgress?.invoke(LoadProgress("Baixando lista M3U…", 20, 0, 0, 0))
-        val req = Request.Builder().url(url).header("User-Agent", "WTVCanais/2.4.19").build()
+        val req = Request.Builder().url(url).header("User-Agent", "WTVCanais/2.4.24").build()
         http.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
             val body = resp.body ?: throw IllegalStateException("Lista M3U vazia")
             return body.charStream().use { reader ->
-                M3uParser.parseStream(reader, onProgress)
+                M3uParser.parseStream(reader, onProgress, onLiveSnapshotReady, onVodBatchUpdate)
             }
         }
     }
@@ -62,6 +67,22 @@ object XtreamClient {
         user: String,
         pass: String,
         onProgress: ((LoadProgress) -> Unit)? = null
+    ): XtreamCatalogResult = loadCatalogProgressive(
+        server = server,
+        user = user,
+        pass = pass,
+        onProgress = onProgress,
+        onLiveReady = {},
+        onMoviesReady = {}
+    )
+
+    suspend fun loadCatalogProgressive(
+        server: String,
+        user: String,
+        pass: String,
+        onProgress: ((LoadProgress) -> Unit)? = null,
+        onLiveReady: (XtreamCatalogResult) -> Unit = {},
+        onMoviesReady: (List<VodItem>) -> Unit = {}
     ): XtreamCatalogResult = coroutineScope {
         val base = server.trimEnd('/')
         val auth = "$base/player_api.php?username=$user&password=$pass"
@@ -78,53 +99,73 @@ object XtreamClient {
         fun notifyProgress(stage: String, pct: Int) {
             onProgress?.invoke(LoadProgress(stage, pct, chCount.get(), movCount.get(), serCount.get()))
         }
-        notifyProgress("Baixando catálogo ao vivo, filmes e séries…", 30)
+        notifyProgress("Baixando canais ao vivo (filmes e séries em segundo plano)…", 30)
 
-        val liveCatDef = async(Dispatchers.IO) {
-            val map = linkedMapOf<String, String>()
-            runCatching {
-                val arr = JSONArray(getString("$auth&action=get_live_categories"))
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    map[o.optString("category_id")] = o.optString("category_name")
-                }
-            }
-            map
-        }
+        val liveCatDef = async(Dispatchers.IO) { fetchCategoryMap("$auth&action=get_live_categories") }
         val liveStreamsDef = async(Dispatchers.IO) {
             runCatching { JSONArray(getString("$auth&action=get_live_streams")) }.getOrNull() ?: JSONArray()
         }
-        val vodCatDef = async(Dispatchers.IO) {
-            val map = linkedMapOf<String, String>()
-            runCatching {
-                val arr = JSONArray(getString("$auth&action=get_vod_categories"))
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    map[o.optString("category_id")] = o.optString("category_name")
-                }
-            }
-            map
-        }
+        val vodCatDef = async(Dispatchers.IO) { fetchCategoryMap("$auth&action=get_vod_categories") }
         val vodStreamsDef = async(Dispatchers.IO) {
             runCatching { JSONArray(getString("$auth&action=get_vod_streams")) }.getOrNull() ?: JSONArray()
         }
-        val seriesCatDef = async(Dispatchers.IO) {
-            val map = linkedMapOf<String, String>()
-            runCatching {
-                val arr = JSONArray(getString("$auth&action=get_series_categories"))
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    map[o.optString("category_id")] = o.optString("category_name")
-                }
-            }
-            map
-        }
+        val seriesCatDef = async(Dispatchers.IO) { fetchCategoryMap("$auth&action=get_series_categories") }
         val seriesDef = async(Dispatchers.IO) {
             runCatching { JSONArray(getString("$auth&action=get_series")) }.getOrNull() ?: JSONArray()
         }
 
         val liveCatMap = liveCatDef.await()
         val liveArr = liveStreamsDef.await()
+        val (categories, consolidated) = parseLiveChannels(liveCatMap, liveArr, base, user, pass) { n ->
+            chCount.set(n)
+            notifyProgress("Carregando canais…", 65)
+        }
+        chCount.set(consolidated.size)
+        notifyProgress("Canais prontos · carregando filmes e séries em segundo plano…", 100)
+        onLiveReady(XtreamCatalogResult(categories, consolidated, emptyList()))
+
+        val vodCatMap = vodCatDef.await()
+        val vodArr = vodStreamsDef.await()
+        val moviesList = parseMovies(vodCatMap, vodArr, base, user, pass) { n ->
+            movCount.set(n)
+            notifyProgress("Carregando filmes…", 85)
+        }
+        movCount.set(moviesList.size)
+        if (moviesList.isNotEmpty()) onMoviesReady(moviesList)
+
+        val seriesCatMap = seriesCatDef.await()
+        val seriesArr = seriesDef.await()
+        val seriesList = parseSeries(seriesCatMap, seriesArr) { n ->
+            serCount.set(n)
+            notifyProgress("Carregando séries…", 95)
+        }
+        serCount.set(seriesList.size)
+        val allVods = moviesList + seriesList
+        notifyProgress("Catálogo pronto!", 100)
+
+        XtreamCatalogResult(categories, consolidated, allVods)
+    }
+
+    private fun fetchCategoryMap(url: String): Map<String, String> {
+        val map = linkedMapOf<String, String>()
+        runCatching {
+            val arr = JSONArray(getString(url))
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                map[o.optString("category_id")] = o.optString("category_name")
+            }
+        }
+        return map
+    }
+
+    private fun parseLiveChannels(
+        liveCatMap: Map<String, String>,
+        liveArr: JSONArray,
+        base: String,
+        user: String,
+        pass: String,
+        onBatch: (Int) -> Unit
+    ): Pair<List<Category>, List<Channel>> {
         val channels = ArrayList<Channel>(liveArr.length())
         for (i in 0 until liveArr.length()) {
             val o = liveArr.getJSONObject(i)
@@ -149,15 +190,9 @@ object XtreamClient {
                     nextShow = ""
                 )
             )
-            if ((i + 1) % 250 == 0) {
-                chCount.set(i + 1)
-                notifyProgress("Carregando canais…", 50)
-            }
+            if ((i + 1) % 250 == 0) onBatch(i + 1)
         }
         val consolidated = ChannelQualityManager.consolidateChannels(channels)
-        chCount.set(consolidated.size)
-        notifyProgress("Canais carregados · processando filmes…", 65)
-
         val categories = buildList {
             add(Category("fav", "★ FAVORITOS", isFavorites = true))
             add(Category("all", "Todos"))
@@ -165,9 +200,17 @@ object XtreamClient {
                 add(Category("xt_cat_$id", name, isAdult = name.contains("adult", true) || name.contains("+18")))
             }
         }
+        return categories to consolidated
+    }
 
-        val vodCatMap = vodCatDef.await()
-        val vodArr = vodStreamsDef.await()
+    private fun parseMovies(
+        vodCatMap: Map<String, String>,
+        vodArr: JSONArray,
+        base: String,
+        user: String,
+        pass: String,
+        onBatch: (Int) -> Unit
+    ): List<VodItem> {
         val vodLimit = minOf(vodArr.length(), 1500)
         val moviesList = ArrayList<VodItem>(vodLimit)
         for (i in 0 until vodLimit) {
@@ -197,16 +240,16 @@ object XtreamClient {
                     isKids = catName.contains("kids", true) || catName.contains("infantil", true)
                 )
             )
-            if ((i + 1) % 250 == 0) {
-                movCount.set(i + 1)
-                notifyProgress("Carregando filmes…", 80)
-            }
+            if ((i + 1) % 250 == 0) onBatch(i + 1)
         }
-        movCount.set(moviesList.size)
-        notifyProgress("Filmes carregados · processando séries…", 88)
+        return moviesList
+    }
 
-        val seriesCatMap = seriesCatDef.await()
-        val seriesArr = seriesDef.await()
+    private fun parseSeries(
+        seriesCatMap: Map<String, String>,
+        seriesArr: JSONArray,
+        onBatch: (Int) -> Unit
+    ): List<VodItem> {
         val seriesLimit = minOf(seriesArr.length(), 800)
         val seriesList = ArrayList<VodItem>(seriesLimit)
         for (i in 0 until seriesLimit) {
@@ -232,16 +275,9 @@ object XtreamClient {
                     isKids = catName.contains("kids", true) || catName.contains("infantil", true)
                 )
             )
-            if ((i + 1) % 200 == 0) {
-                serCount.set(i + 1)
-                notifyProgress("Carregando séries…", 95)
-            }
+            if ((i + 1) % 200 == 0) onBatch(i + 1)
         }
-        serCount.set(seriesList.size)
-        val allVods = moviesList + seriesList
-        notifyProgress("Catálogo pronto!", 100)
-
-        XtreamCatalogResult(categories, consolidated, allVods)
+        return seriesList
     }
 
     fun fetchSeriesEpisodes(server: String, user: String, pass: String, seriesId: String): Map<Int, List<VodEpisode>> {

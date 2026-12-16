@@ -98,6 +98,14 @@ class M3uParserTest {
         val tempDir = Files.createTempDirectory("wtv_cache_test").toFile()
         try {
             CatalogCache.save(tempDir, "m3u:test", res.categories, res.channels, res.vods)
+            val liveOnly = CatalogCache.loadLive(tempDir, "m3u:test")
+            assertNotNull(liveOnly)
+            assertEquals(1, liveOnly!!.channels.size)
+            assertEquals(0, liveOnly.vods.size)
+
+            val vodsOnly = CatalogCache.loadVods(tempDir, "m3u:test")
+            assertEquals(2, vodsOnly.size)
+
             val loaded = CatalogCache.load(tempDir, "m3u:test")
             assertNotNull(loaded)
             assertEquals(1, loaded!!.channels.size)
@@ -105,5 +113,33 @@ class M3uParserTest {
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun emitsEarlyLiveSnapshotBeforeFinishingSeriesInM3uStream() {
+        val sb = StringBuilder("#EXTM3U\n")
+        for (i in 1..20) {
+            sb.append("#EXTINF:-1 group-title=\"Canais\",Canal $i\n")
+            sb.append("https://stream.example.com/live/$i.m3u8\n")
+        }
+        for (i in 1..5) {
+            sb.append("#EXTINF:-1 group-title=\"Séries\",Serie Ep $i\n")
+            sb.append("https://stream.example.com/series/ep$i.mp4\n")
+        }
+
+        var earlyChannels = -1
+        var earlyVods = -1
+        val finalRes = M3uParser.parseStream(
+            reader = java.io.StringReader(sb.toString()),
+            onLiveSnapshotReady = { snap ->
+                earlyChannels = snap.channels.size
+                earlyVods = snap.vods.size
+            }
+        )
+
+        assertEquals(20, earlyChannels)
+        assertEquals(1, earlyVods)
+        assertEquals(20, finalRes.channels.size)
+        assertEquals(5, finalRes.vods.size)
     }
 }
