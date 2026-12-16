@@ -201,7 +201,9 @@ class VodActivity : AppCompatActivity() {
         } else {
             emptyView.visibility = View.GONE
         }
-        updatePreviewBanner(filtered.firstOrNull())
+        if (previewedVod == null || filtered.none { it.id == previewedVod?.id }) {
+            updatePreviewBanner(filtered.firstOrNull())
+        }
     }
 
     private fun updatePreviewBanner(vod: VodItem?) {
@@ -594,6 +596,13 @@ class VodActivity : AppCompatActivity() {
         }
 
         fun update(newItems: List<VodItem>) {
+            if (items == newItems) return
+            if (items.isNotEmpty() && newItems.size > items.size && newItems.subList(0, items.size) == items) {
+                val oldSize = items.size
+                items = newItems
+                notifyItemRangeInserted(oldSize, newItems.size - oldSize)
+                return
+            }
             items = newItems
             notifyDataSetChanged()
         }

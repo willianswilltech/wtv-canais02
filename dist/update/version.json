@@ -1,8 +1,8 @@
 {
-  "versionCode": 134,
-  "versionName": "2.4.24",
-  "apkUrl": "https://raw.githubusercontent.com/willianswilltech/wtv-canais02/main/dist/update/WTV-CANAIS-v2.4.24.apk",
-  "notes": "Abertura imediata do app com carregamento de series e filmes em segundo plano",
+  "versionCode": 135,
+  "versionName": "2.4.25",
+  "apkUrl": "https://raw.githubusercontent.com/willianswilltech/wtv-canais02/main/dist/update/WTV-CANAIS-v2.4.25.apk",
+  "notes": "Corrige foco do seletor de canais ao carregar filmes e series em segundo plano",
   "mandatory": false,
-  "sha256": "d79228e0041f13ad60477d949e9107b9f3659787b43e6e16eeba9582571751f0"
+  "sha256": "3ac0c16e2bafcde12de91e27cf684313ff5fbf84eea4f27c7db8b6bf534953b8"
 }

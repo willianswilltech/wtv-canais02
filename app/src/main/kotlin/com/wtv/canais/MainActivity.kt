@@ -120,16 +120,34 @@ class MainActivity : AppCompatActivity() {
     private var unlockedAdultCats = mutableSetOf<String>()
     private var selectedLeagueFilter = "Todos os esportes"
     private var lastHomeCountsKey = ""
+    private var lastLiveSignature = ""
     private val catalogListener: () -> Unit = {
         if (!isFinishing && !isDestroyed) {
             val newKey = "${DataRepository.channels.size}|${DataRepository.getMovies().size}|${DataRepository.getSeries().size}"
             if (activeTab == NavTabId.HOME && newKey != lastHomeCountsKey) {
+                val hadRowFocus = homeRowsContainer.hasFocus()
+                val hadHeroFocus = !hadRowFocus && homeScroll.hasFocus()
+                val savedScrollY = homeScroll.scrollY
                 buildHomeContent()
+                homeScroll.post {
+                    homeScroll.scrollTo(0, savedScrollY)
+                    if (hadRowFocus && homeRowsContainer.childCount > 0) {
+                        homeRowsContainer.getChildAt(0).requestFocus()
+                    } else if (hadHeroFocus) {
+                        findViewById<View>(R.id.hero_watch_btn).requestFocus()
+                    }
+                }
             }
-            if (activeTab == NavTabId.LIVE) {
+            val newLiveSig = liveSignature()
+            if (activeTab == NavTabId.LIVE && newLiveSig != lastLiveSignature) {
                 refreshChannelList()
             }
         }
+    }
+
+    private fun liveSignature(): String {
+        val chs = DataRepository.channels
+        return "${DataRepository.categories.size}|${chs.size}|${chs.firstOrNull()?.id}|${chs.lastOrNull()?.id}"
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -630,11 +648,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshChannelList() {
+        lastLiveSignature = liveSignature()
         val cats = DataRepository.categories
         catAdapter.updateCategories(cats, selectedCategory?.id ?: "all")
         val cat = selectedCategory ?: cats.firstOrNull() ?: return
         val filtered = DataRepository.channelsForCategory(cat, searchInput.text?.toString() ?: "")
-        chanAdapter.update(filtered, currentChannel?.id)
+
+        val focusedChild = if (chanRv.hasFocus()) chanRv.focusedChild else null
+        val focusedPos = focusedChild?.let { chanRv.getChildAdapterPosition(it) } ?: RecyclerView.NO_POSITION
+        val focusedChannelId = if (focusedPos in 0 until chanAdapter.itemCount) {
+            chanAdapter.channelIdAt(focusedPos)
+        } else null
+
+        val didReset = chanAdapter.update(filtered, currentChannel?.id)
+        if (didReset && focusedChannelId != null) {
+            val newIdx = filtered.indexOfFirst { it.id == focusedChannelId }
+            if (newIdx >= 0) {
+                chanRv.scrollToPosition(newIdx)
+                chanRv.post {
+                    chanRv.findViewHolderForAdapterPosition(newIdx)?.itemView?.requestFocus()
+                }
+            }
+        }
     }
 
     private fun playChannel(ch: Channel, enterFullscreen: Boolean = true) {
@@ -1168,6 +1203,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         fun updateCategories(newItems: List<Category>, selId: String) {
+            if (items == newItems && selectedId == selId) return
             items = newItems
             selectedId = selId
             notifyDataSetChanged()
@@ -1211,17 +1247,37 @@ class MainActivity : AppCompatActivity() {
 
         companion object {
             private const val PAYLOAD_EPG = "epg"
+            private const val PAYLOAD_SELECTED = "sel"
         }
 
-        fun update(newItems: List<Channel>, activeId: String?) {
+        fun channelIdAt(position: Int): String? = items.getOrNull(position)?.id
+
+        fun update(newItems: List<Channel>, activeId: String?): Boolean {
+            if (items == newItems) {
+                if (activeId != null && playingId != activeId) setPlayingId(activeId) else playingId = activeId
+                return false
+            }
+            if (items.isNotEmpty() && newItems.size > items.size && newItems.subList(0, items.size) == items) {
+                val oldSize = items.size
+                items = newItems
+                notifyItemRangeInserted(oldSize, newItems.size - oldSize)
+                if (activeId != null && playingId != activeId) setPlayingId(activeId) else playingId = activeId
+                return false
+            }
             items = newItems
             playingId = activeId
             notifyDataSetChanged()
+            return true
         }
 
         fun setPlayingId(id: String) {
+            if (playingId == id) return
+            val prevId = playingId
             playingId = id
-            notifyDataSetChanged()
+            val prevIdx = prevId?.let { p -> items.indexOfFirst { it.id == p } } ?: -1
+            val newIdx = items.indexOfFirst { it.id == id }
+            if (prevIdx >= 0) notifyItemChanged(prevIdx, PAYLOAD_SELECTED)
+            if (newIdx >= 0) notifyItemChanged(newIdx, PAYLOAD_SELECTED)
         }
 
         fun notifyChannelEpgUpdated(channelId: String) {
@@ -1248,8 +1304,10 @@ class MainActivity : AppCompatActivity() {
             VH(LayoutInflater.from(parent.context).inflate(R.layout.item_channel, parent, false))
 
         override fun onBindViewHolder(holder: VH, position: Int, payloads: MutableList<Any>) {
-            if (payloads.contains(PAYLOAD_EPG)) {
-                bindEpgSubtitle(holder, items[position])
+            if (payloads.isNotEmpty()) {
+                val ch = items[position]
+                if (payloads.contains(PAYLOAD_EPG)) bindEpgSubtitle(holder, ch)
+                if (payloads.contains(PAYLOAD_SELECTED)) holder.itemView.isSelected = ch.id == playingId
                 return
             }
             super.onBindViewHolder(holder, position, payloads)
