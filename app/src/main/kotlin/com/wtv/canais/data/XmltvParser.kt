@@ -27,13 +27,35 @@ data class XmltvIndex(
         if (normName.isNotBlank()) {
             byDisplayName[normName]?.takeIf { it.isNotEmpty() }?.let { return it }
             byChannelId[normName]?.takeIf { it.isNotEmpty() }?.let { return it }
-            // Partial match when M3U includes extra region/suffix tags
-            val candidate = byDisplayName.entries.firstOrNull { (k, list) ->
-                list.isNotEmpty() && (k == normName || normName.contains(k) && k.length >= 4 || k.contains(normName) && normName.length >= 4)
+
+            val strippedName = XmltvParser.stripQualityTags(normName)
+            if (strippedName != normName && strippedName.length >= 3) {
+                byDisplayName[strippedName]?.takeIf { it.isNotEmpty() }?.let { return it }
+                byChannelId[strippedName]?.takeIf { it.isNotEmpty() }?.let { return it }
             }
-            if (candidate != null) return candidate.value
+
+            // Partial match across both display names and channel IDs
+            val candidate = findBestMatch(byDisplayName, normName, strippedName)
+                ?: findBestMatch(byChannelId, normName, strippedName)
+            if (candidate != null) return candidate
         }
         return emptyList()
+    }
+
+    private fun findBestMatch(
+        map: Map<String, List<EpgProgram>>,
+        normName: String,
+        strippedName: String
+    ): List<EpgProgram>? {
+        val target = if (strippedName.length >= 3) strippedName else normName
+        if (target.length < 3) return null
+        return map.entries.firstOrNull { (k, list) ->
+            if (list.isEmpty() || k.length < 3) return@firstOrNull false
+            val ks = XmltvParser.stripQualityTags(k)
+            k == target || ks == target ||
+                (target.length >= 4 && ks.contains(target)) ||
+                (ks.length >= 4 && target.contains(ks))
+        }?.value
     }
 }
 
@@ -196,6 +218,13 @@ object XmltvParser {
             }
             fmt.parse(padded)?.time ?: 0L
         }.getOrDefault(0L)
+    }
+
+    private val qualitySuffixRegex = Regex("""(h265|h264|hevc|uhd|fhd|hd|sd|4k)+$""")
+
+    fun stripQualityTags(normKey: String): String {
+        val stripped = normKey.replace(qualitySuffixRegex, "")
+        return if (stripped.length >= 3) stripped else normKey
     }
 
     fun normalizeLookupKey(raw: String): String {

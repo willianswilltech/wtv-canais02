@@ -492,11 +492,10 @@ object DataRepository {
                 return idx
             }
         }
-        xmltvLoadedForKey = expectedKey
         return xmltvIndex
     }
 
-    fun prefetchEpgForChannels(targetChannels: List<Channel>, maxFetch: Int = 50) {
+    fun prefetchEpgForChannels(targetChannels: List<Channel>, maxFetch: Int = 250) {
         if (targetChannels.isEmpty()) return
         bgScope.launch {
             val idx = xmltvIndex

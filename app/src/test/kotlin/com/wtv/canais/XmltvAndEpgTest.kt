@@ -55,6 +55,18 @@ class XmltvAndEpgTest {
         val byName = index.findForChannel("m3u_1", "Globo SP")
         assertEquals(2, byName.size)
         assertEquals("Sessão da Tarde", byName[1].title)
+
+        val byChannelIdPrefix = XmltvParser.parse(
+            """
+            <tv>
+              <programme start="20261216140000 -0300" stop="20261216150000 -0300" channel="SporTV 2 HD">
+                <title>Tá na Área</title>
+              </programme>
+            </tv>
+            """.trimIndent()
+        ).findForChannel("m3u_2", "SporTV 2")
+        assertEquals(1, byChannelIdPrefix.size)
+        assertEquals("Tá na Área", byChannelIdPrefix[0].title)
     }
 
     @Test

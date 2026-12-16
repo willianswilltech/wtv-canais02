@@ -28,9 +28,9 @@
         android:layout_marginStart="8dp"
         android:layout_weight="1"
         android:duplicateParentState="true"
-        android:maxLines="3"
+        android:maxLines="4"
         android:textColor="@color/muted"
-        android:textSize="13sp"
+        android:textSize="12.5sp"
         android:textStyle="bold" />
 
     <ImageView

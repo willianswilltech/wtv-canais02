@@ -34,7 +34,7 @@ sealed class UpdateCheckResult {
 
 object AppUpdateManager {
 
-    private const val AUTO_CHECK_COOLDOWN_MS = 90_000L
+    private const val AUTO_CHECK_COOLDOWN_MS = 20_000L
     private var lastAutoCheckAtMs = 0L
 
     fun shouldRunAutoCheckThisSession(): Boolean {

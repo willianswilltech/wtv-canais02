@@ -633,6 +633,15 @@ class MainActivity : AppCompatActivity() {
             }
         )
         chanRv.adapter = chanAdapter
+        chanRv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                val lm = rv.layoutManager as? LinearLayoutManager ?: return
+                val first = lm.findFirstVisibleItemPosition().coerceAtLeast(0)
+                val last = lm.findLastVisibleItemPosition().coerceAtLeast(first)
+                val slice = chanAdapter.snapshotRange(first, last + 25)
+                if (slice.isNotEmpty()) DataRepository.prefetchEpgForChannels(slice, maxFetch = 40)
+            }
+        })
 
         guideRv.layoutManager = LinearLayoutManager(this)
         guideRv.itemAnimator = null
@@ -1294,6 +1303,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         fun channelIdAt(position: Int): String? = items.getOrNull(position)?.id
+
+        fun snapshotRange(fromIndex: Int, toIndexInclusive: Int): List<Channel> {
+            if (items.isEmpty() || fromIndex >= items.size) return emptyList()
+            val start = fromIndex.coerceAtLeast(0)
+            val end = toIndexInclusive.coerceAtMost(items.lastIndex)
+            if (end < start) return emptyList()
+            return items.subList(start, end + 1).toList()
+        }
 
         fun update(newItems: List<Channel>, activeId: String?): Boolean {
             if (items == newItems) {

@@ -1,8 +1,8 @@
 {
-  "versionCode": 136,
-  "versionName": "2.4.26",
-  "apkUrl": "https://raw.githubusercontent.com/willianswilltech/wtv-canais02/main/dist/update/WTV-CANAIS-v2.4.26.apk",
-  "notes": "Categorias exibidas por inteiro e EPG sempre visivel e atualizado automaticamente em todos os canais",
+  "versionCode": 137,
+  "versionName": "2.4.27",
+  "apkUrl": "https://raw.githubusercontent.com/willianswilltech/wtv-canais02/main/dist/update/WTV-CANAIS-v2.4.27.apk",
+  "notes": "Categorias mais largas sem corte, EPG automatico ao rolar a lista e timeout XMLTV ampliado",
   "mandatory": false,
-  "sha256": "6431998fb3fc822cd9487b9bb0c5348f7334a65d534bd4f1fb2f53acda6c5874"
+  "sha256": "f4917243e138a939310ba47ceb8facf9a992f9658fdb07f562f4710b7dc05700"
 }

@@ -31,8 +31,12 @@ data class XtreamCatalogResult(
 object XtreamClient {
     val http = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
+        .build()
+
+    private val longHttp = http.newBuilder()
+        .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
     private fun getString(url: String): String {
@@ -52,8 +56,8 @@ object XtreamClient {
         onVodBatchUpdate: ((M3uParseResult) -> Unit)? = null
     ): M3uParseResult {
         onProgress?.invoke(LoadProgress("Baixando lista M3U…", 20, 0, 0, 0))
-        val req = Request.Builder().url(url).header("User-Agent", "WTVCanais/2.4.24").build()
-        http.newCall(req).execute().use { resp ->
+        val req = Request.Builder().url(url).header("User-Agent", "WTVCanais/2.4.27").build()
+        longHttp.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
             val body = resp.body ?: throw IllegalStateException("Lista M3U vazia")
             return body.charStream().use { reader ->
@@ -329,8 +333,8 @@ object XtreamClient {
     }
 
     fun fetchXmltv(xmlUrl: String): XmltvIndex {
-        val req = Request.Builder().url(xmlUrl).header("User-Agent", "WTVCanais/2.4.21").build()
-        http.newCall(req).execute().use { resp ->
+        val req = Request.Builder().url(xmlUrl).header("User-Agent", "WTVCanais/2.4.27").build()
+        longHttp.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
             val body = resp.body ?: return XmltvIndex(emptyMap(), emptyMap())
             val now = System.currentTimeMillis()
