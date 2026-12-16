@@ -170,6 +170,7 @@ class MainActivity : AppCompatActivity() {
         navBar.refreshBrand()
         if (activeTab == NavTabId.HOME) buildHomeContent()
         if (activeTab == NavTabId.LIVE) refreshChannelList()
+        checkForUpdatesOnLaunch()
     }
 
     override fun onPause() {
@@ -315,7 +316,9 @@ class MainActivity : AppCompatActivity() {
         AppUpdateManager.markAutoCheckDone()
         lifecycleScope.launch {
             val res = AppUpdateManager.checkForUpdate()
-            if (res is UpdateCheckResult.UpdateAvailable) {
+            if (res is UpdateCheckResult.Error) {
+                AppUpdateManager.resetAutoCheckCooldown()
+            } else if (res is UpdateCheckResult.UpdateAvailable) {
                 val info = res.info
                 if (info.mandatory || info.versionCode <= 0 || info.versionCode != SessionStore.dismissedUpdateVersionCode) {
                     AppUpdateDialog.show(this@MainActivity, info)

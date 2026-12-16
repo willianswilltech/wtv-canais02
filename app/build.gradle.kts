@@ -110,6 +110,11 @@ tasks.register("publishUpdate") {
 
     val basePrefix = when {
       customBase.isNotEmpty() -> customBase.trimEnd('/')
+      rawUpdateUrl.startsWith("https://api.github.com/repos/") -> {
+        val afterRepos = rawUpdateUrl.removePrefix("https://api.github.com/repos/")
+        val ownerRepo = afterRepos.substringBefore("/contents/")
+        "https://raw.githubusercontent.com/$ownerRepo/main/dist/update"
+      }
       rawUpdateUrl.contains("/") -> rawUpdateUrl.substringBeforeLast('/')
       else -> ""
     }

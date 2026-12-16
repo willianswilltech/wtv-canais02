@@ -34,12 +34,21 @@ sealed class UpdateCheckResult {
 
 object AppUpdateManager {
 
-    private var sessionCheckDone = false
+    private const val AUTO_CHECK_COOLDOWN_MS = 90_000L
+    private var lastAutoCheckAtMs = 0L
 
-    fun shouldRunAutoCheckThisSession(): Boolean = !sessionCheckDone && SessionStore.autoCheckUpdates
+    fun shouldRunAutoCheckThisSession(): Boolean {
+        if (!SessionStore.autoCheckUpdates) return false
+        val now = System.currentTimeMillis()
+        return (now - lastAutoCheckAtMs) >= AUTO_CHECK_COOLDOWN_MS
+    }
 
     fun markAutoCheckDone() {
-        sessionCheckDone = true
+        lastAutoCheckAtMs = System.currentTimeMillis()
+    }
+
+    fun resetAutoCheckCooldown() {
+        lastAutoCheckAtMs = 0L
     }
 
     suspend fun checkForUpdate(
@@ -51,12 +60,14 @@ object AppUpdateManager {
         if (url.isBlank()) return@withContext UpdateCheckResult.NotConfigured
 
         runCatching {
-            val req = Request.Builder()
+            val reqBuilder = Request.Builder()
                 .url(url)
                 .header("User-Agent", "WTVCanais/${BuildConfig.VERSION_NAME}")
                 .header("Cache-Control", "no-cache")
-                .build()
-            val raw = XtreamClient.http.newCall(req).execute().use { resp ->
+            if (url.contains("api.github.com", ignoreCase = true)) {
+                reqBuilder.header("Accept", "application/vnd.github.raw+json")
+            }
+            val raw = XtreamClient.http.newCall(reqBuilder.build()).execute().use { resp ->
                 if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
                 resp.body?.string() ?: ""
             }
@@ -76,7 +87,14 @@ object AppUpdateManager {
     fun parseManifest(rawJson: String, manifestUrl: String): AppUpdateInfo? {
         val trimmed = rawJson.trim()
         if (trimmed.isEmpty()) return null
-        val obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: return null
+        var obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: return null
+
+        // Format 0: GitHub Contents API wrapper (encoding == "base64", content == "...")
+        if (obj.optString("encoding") == "base64" && obj.has("content") && !obj.has("apkUrl")) {
+            val b64 = obj.optString("content").replace(Regex("""\s+"""), "")
+            val decoded = XtreamClient.decodeEpgText(b64)
+            obj = runCatching { JSONObject(decoded) }.getOrNull() ?: return null
+        }
 
         // Format 1: Direct version.json manifest
         if (obj.has("apkUrl") || obj.has("apk_url") || obj.has("versionCode") || obj.has("version_code")) {
