@@ -174,74 +174,82 @@
 
     <LinearLayout
         android:id="@+id/live_drawer"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@drawable/bg_live_scrim"
+        android:background="@android:color/transparent"
         android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingEnd="24dp"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
         android:visibility="gone">
 
         <LinearLayout
-            android:id="@+id/live_cat_col"
-            android:layout_width="210dp"
+            android:layout_width="396dp"
             android:layout_height="match_parent"
-            android:orientation="vertical"
-            android:paddingTop="80dp">
+            android:background="@drawable/bg_live_scrim"
+            android:orientation="horizontal">
 
-            <EditText
-                android:id="@+id/live_search_input"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginLeft="10dp"
-                android:layout_marginRight="10dp"
-                android:layout_marginBottom="12dp"
-                android:background="@drawable/bg_search"
-                android:drawableStart="@drawable/ic_search"
-                android:drawablePadding="9dp"
-                android:hint="Buscar canal…"
-                android:imeOptions="actionSearch"
-                android:inputType="text"
-                android:maxLines="1"
-                android:paddingLeft="12dp"
-                android:paddingTop="10dp"
-                android:paddingRight="12dp"
-                android:paddingBottom="10dp"
-                android:singleLine="true"
-                android:textColor="@color/text"
-                android:textColorHint="#77FFFFFF"
-                android:textSize="14sp" />
+            <LinearLayout
+                android:id="@+id/live_cat_col"
+                android:layout_width="148dp"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:paddingTop="80dp">
+
+                <EditText
+                    android:id="@+id/live_search_input"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="8dp"
+                    android:layout_marginRight="8dp"
+                    android:layout_marginBottom="12dp"
+                    android:background="@drawable/bg_search"
+                    android:drawableStart="@drawable/ic_search"
+                    android:drawablePadding="9dp"
+                    android:hint="Buscar canal…"
+                    android:imeOptions="actionSearch"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:paddingLeft="12dp"
+                    android:paddingTop="10dp"
+                    android:paddingRight="12dp"
+                    android:paddingBottom="10dp"
+                    android:singleLine="true"
+                    android:textColor="@color/text"
+                    android:textColorHint="#77FFFFFF"
+                    android:textSize="14sp" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/live_categories_rv"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipToPadding="false"
+                    android:paddingLeft="8dp"
+                    android:paddingTop="4dp"
+                    android:paddingRight="8dp"
+                    android:paddingBottom="24dp" />
+            </LinearLayout>
 
             <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/live_categories_rv"
-                android:layout_width="match_parent"
+                android:id="@+id/live_channels_rv"
+                android:layout_width="248dp"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
-                android:paddingLeft="10dp"
-                android:paddingTop="4dp"
-                android:paddingRight="10dp"
+                android:paddingLeft="6dp"
+                android:paddingTop="80dp"
+                android:paddingRight="6dp"
                 android:paddingBottom="24dp" />
         </LinearLayout>
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/live_channels_rv"
-            android:layout_width="360dp"
-            android:layout_height="match_parent"
-            android:clipToPadding="false"
-            android:paddingLeft="8dp"
-            android:paddingTop="80dp"
-            android:paddingRight="8dp"
-            android:paddingBottom="24dp" />
-
         <LinearLayout
             android:id="@+id/live_guide_panel"
-            android:layout_width="336dp"
+            android:layout_width="0dp"
             android:layout_height="match_parent"
+            android:layout_weight="1"
             android:background="@drawable/bg_guide_panel"
             android:orientation="vertical"
-            android:paddingLeft="16dp"
+            android:paddingLeft="14dp"
             android:paddingTop="80dp"
-            android:paddingRight="16dp"
+            android:paddingRight="14dp"
             android:paddingBottom="24dp"
             android:visibility="gone">
 
@@ -254,8 +262,8 @@
 
                 <TextView
                     android:id="@+id/guide_back_btn"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
                     android:background="@drawable/item_focus_bg"
                     android:clickable="true"
                     android:contentDescription="Voltar aos canais"
@@ -263,18 +271,18 @@
                     android:gravity="center"
                     android:text="‹"
                     android:textColor="@color/text"
-                    android:textSize="28sp" />
+                    android:textSize="26sp" />
 
                 <TextView
                     android:id="@+id/guide_channel_title"
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="1"
                     android:ellipsize="end"
                     android:fontFamily="@font/poppins_bold"
-                    android:maxWidth="200dp"
                     android:maxLines="1"
                     android:textColor="@color/text"
-                    android:textSize="18sp"
+                    android:textSize="17sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -282,7 +290,7 @@
                     android:layout_height="wrap_content"
                     android:text=" · Programação"
                     android:textColor="@color/muted"
-                    android:textSize="13sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <LinearLayout

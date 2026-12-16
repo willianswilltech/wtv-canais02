@@ -1,11 +1,14 @@
 package com.wtv.canais
 
+import com.wtv.canais.data.DataRepository
 import com.wtv.canais.data.M3uParser
 import com.wtv.canais.data.XmltvParser
 import com.wtv.canais.data.XtreamClient
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Base64
@@ -80,5 +83,26 @@ class XmltvAndEpgTest {
         assertEquals(2, parsed.size)
         assertTrue(parsed.any { it.title == "Jornal Nacional" && it.description == "Principais notícias do dia." })
         assertTrue(parsed.any { it.title == "Jornal da Globo" && it.description == "Edição da madrugada" })
+    }
+
+    @Test
+    fun infersXtreamCredsAndStreamIdFromM3uUrls() {
+        val creds = DataRepository.parseXtreamCredsFromM3uUrl(
+            "http://painel.exemplo.com:8080/get.php?username=cliente123&password=segredo456&type=m3u_plus&output=ts"
+        )
+        assertNotNull(creds)
+        assertEquals("http://painel.exemplo.com:8080", creds?.serverBase)
+        assertEquals("cliente123", creds?.username)
+        assertEquals("segredo456", creds?.password)
+
+        assertEquals(
+            "98765",
+            DataRepository.extractXtreamStreamIdFromUrl("http://painel.exemplo.com:8080/live/cliente123/segredo456/98765.ts")
+        )
+        assertEquals(
+            "1234",
+            DataRepository.extractXtreamStreamIdFromUrl("http://painel.exemplo.com:8080/cliente123/segredo456/1234")
+        )
+        assertNull(DataRepository.parseXtreamCredsFromM3uUrl("https://cdn.exemplo.com/lista.m3u"))
     }
 }

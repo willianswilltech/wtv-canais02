@@ -536,6 +536,7 @@ class MainActivity : AppCompatActivity() {
         selectedCategory = cats.firstOrNull { it.id == "all" } ?: cats.firstOrNull()
 
         catRv.layoutManager = LinearLayoutManager(this)
+        catRv.itemAnimator = null
         catAdapter = CategoryAdapter(cats, selectedCategory?.id ?: "all") { cat ->
             if (cat.isAdult && !unlockedAdultCats.contains(cat.id)) {
                 PinDialog.promptPin(this, "Categoria bloqueada", "Digite o PIN para abrir ${cat.name}") {
@@ -549,6 +550,7 @@ class MainActivity : AppCompatActivity() {
         catRv.adapter = catAdapter
 
         chanRv.layoutManager = LinearLayoutManager(this)
+        chanRv.itemAnimator = null
         chanAdapter = ChannelAdapter(
             emptyList(),
             onChannelClick = { ch ->
@@ -577,6 +579,7 @@ class MainActivity : AppCompatActivity() {
         chanRv.adapter = chanAdapter
 
         guideRv.layoutManager = LinearLayoutManager(this)
+        guideRv.itemAnimator = null
         guideAdapter = GuideAdapter(
             onClick = { program ->
                 val ch = guidePreviewChannel ?: currentChannel ?: return@GuideAdapter
@@ -1189,6 +1192,10 @@ class MainActivity : AppCompatActivity() {
             val guideBtn: View = v.findViewById(R.id.ch_guide_btn)
         }
 
+        companion object {
+            private const val PAYLOAD_EPG = "epg"
+        }
+
         fun update(newItems: List<Channel>, activeId: String?) {
             items = newItems
             playingId = activeId
@@ -1202,20 +1209,10 @@ class MainActivity : AppCompatActivity() {
 
         fun notifyChannelEpgUpdated(channelId: String) {
             val idx = items.indexOfFirst { it.id == channelId }
-            if (idx >= 0) notifyItemChanged(idx)
+            if (idx >= 0) notifyItemChanged(idx, PAYLOAD_EPG)
         }
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
-            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_channel, parent, false))
-
-        override fun onBindViewHolder(holder: VH, position: Int) {
-            val ch = items[position]
-            val favs = SessionStore.getFavoriteChannelIds()
-            holder.itemView.isSelected = ch.id == playingId
-            holder.name.text = ch.name
-            holder.num.text = ch.number.toString()
-            holder.favStar.visibility = if (favs.contains(ch.id)) View.VISIBLE else View.GONE
-
+        private fun bindEpgSubtitle(holder: VH, ch: Channel) {
             val now = System.currentTimeMillis()
             val liveProg = DataRepository.getCachedEpg(ch.id)?.firstOrNull { it.isLive(now) }
             val showTitle = liveProg?.title?.takeIf { it.isNotBlank() } ?: ch.currentShow
@@ -1228,6 +1225,27 @@ class MainActivity : AppCompatActivity() {
                 holder.epg.visibility = View.GONE
                 holder.progress.visibility = View.GONE
             }
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
+            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_channel, parent, false))
+
+        override fun onBindViewHolder(holder: VH, position: Int, payloads: MutableList<Any>) {
+            if (payloads.contains(PAYLOAD_EPG)) {
+                bindEpgSubtitle(holder, items[position])
+                return
+            }
+            super.onBindViewHolder(holder, position, payloads)
+        }
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val ch = items[position]
+            val favs = SessionStore.getFavoriteChannelIds()
+            holder.itemView.isSelected = ch.id == playingId
+            holder.name.text = ch.name
+            holder.num.text = ch.number.toString()
+            holder.favStar.visibility = if (favs.contains(ch.id)) View.VISIBLE else View.GONE
+            bindEpgSubtitle(holder, ch)
 
             Glide.with(holder.logo).load(ch.logoUrl).placeholder(R.drawable.bg_card_ph).into(holder.logo)
             holder.itemView.setOnFocusChangeListener { _, hasFocus ->
@@ -1278,6 +1296,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         fun update(newItems: List<EpgProgram>) {
+            if (items == newItems) return
             items = newItems
             notifyDataSetChanged()
         }

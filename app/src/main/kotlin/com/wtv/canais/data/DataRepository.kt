@@ -200,19 +200,77 @@ object DataRepository {
 
     fun getCachedEpg(channelId: String): List<EpgProgram>? = epgCache[channelId]
 
-    private fun preloadXmltvInBackground() {
-        val key = currentSourceKey()
-        if (xmltvLoadedForKey == key && xmltvIndex != null) return
-        val urls = when (SessionStore.sourceMode) {
-            SourceMode.M3U_URL, SourceMode.M3U_TEXT -> m3uEpgUrls
+    internal data class XtreamCreds(val serverBase: String, val username: String, val password: String)
+
+    internal fun parseXtreamCredsFromM3uUrl(m3uUrl: String): XtreamCreds? {
+        val trimmed = m3uUrl.trim()
+        if (trimmed.isBlank()) return null
+        val uri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if (scheme != "http" && scheme != "https") return null
+        val authority = uri.rawAuthority ?: return null
+        val serverBase = "$scheme://$authority"
+
+        val query = uri.rawQuery.orEmpty()
+        if (query.isNotBlank()) {
+            val params = query.split("&").mapNotNull { part ->
+                val idx = part.indexOf('=')
+                if (idx > 0) {
+                    val k = part.substring(0, idx).lowercase()
+                    val v = runCatching {
+                        java.net.URLDecoder.decode(part.substring(idx + 1), "UTF-8")
+                    }.getOrDefault(part.substring(idx + 1))
+                    k to v
+                } else null
+            }.toMap()
+            val u = params["username"]?.trim().orEmpty()
+            val p = params["password"]?.trim().orEmpty()
+            if (u.isNotBlank() && p.isNotBlank()) {
+                return XtreamCreds(serverBase, u, p)
+            }
+        }
+
+        val segments = uri.rawPath.orEmpty().trim('/').split('/').filter { it.isNotBlank() }
+        if (segments.size >= 3 && segments[0].equals("live", ignoreCase = true)) {
+            return XtreamCreds(serverBase, segments[1], segments[2])
+        }
+        return null
+    }
+
+    internal fun extractXtreamStreamIdFromUrl(streamUrl: String): String? {
+        val trimmed = streamUrl.trim()
+        if (trimmed.isBlank()) return null
+        val uri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return null
+        val path = uri.rawPath.orEmpty().trimEnd('/')
+        val match = Regex("""/(\d+)(?:\.[a-zA-Z0-9]+)?$""").find(path) ?: return null
+        return match.groupValues[1]
+    }
+
+    private fun resolveXmltvUrls(): List<String> {
+        val urls = mutableListOf<String>()
+        when (SessionStore.sourceMode) {
             SourceMode.XTREAM -> {
                 val base = SessionStore.xtreamServer.trimEnd('/')
                 if (base.isNotBlank() && SessionStore.xtreamUser.isNotBlank()) {
-                    listOf("$base/xmltv.php?username=${SessionStore.xtreamUser}&password=${SessionStore.xtreamPass}")
-                } else emptyList()
+                    urls.add("$base/xmltv.php?username=${SessionStore.xtreamUser}&password=${SessionStore.xtreamPass}")
+                }
             }
-            SourceMode.DEMO -> emptyList()
+            SourceMode.M3U_URL -> {
+                urls.addAll(m3uEpgUrls)
+                parseXtreamCredsFromM3uUrl(SessionStore.m3uUrl)?.let { creds ->
+                    urls.add("${creds.serverBase}/xmltv.php?username=${creds.username}&password=${creds.password}")
+                }
+            }
+            SourceMode.M3U_TEXT -> urls.addAll(m3uEpgUrls)
+            SourceMode.DEMO -> Unit
         }
+        return urls.filter { it.isNotBlank() }.distinct()
+    }
+
+    private fun preloadXmltvInBackground() {
+        val key = currentSourceKey()
+        if (xmltvLoadedForKey == key && xmltvIndex != null) return
+        val urls = resolveXmltvUrls()
         if (urls.isEmpty()) return
         bgScope.launch {
             loadXmltvIndexIfNeeded(key, urls)
@@ -245,43 +303,54 @@ object DataRepository {
         }
 
         val combined = mutableListOf<EpgProgram>()
+        val xtCreds: Triple<String, String, String>?
+        val candidateIds: List<String>
+
         if (SessionStore.sourceMode == SourceMode.XTREAM && channel.id.startsWith("xt_")) {
-            val candidateIds = (listOf(channel.id) + channel.extraStreamIds.toList()).distinct()
+            xtCreds = Triple(SessionStore.xtreamServer, SessionStore.xtreamUser, SessionStore.xtreamPass)
+            candidateIds = (listOf(channel.id) + channel.extraStreamIds.toList()).distinct()
+        } else if (SessionStore.sourceMode == SourceMode.M3U_URL) {
+            val inferred = parseXtreamCredsFromM3uUrl(SessionStore.m3uUrl)
+            if (inferred != null) {
+                xtCreds = Triple(inferred.serverBase, inferred.username, inferred.password)
+                candidateIds = (listOf(channel.streamUrl) + channel.qualities.map { it.streamUrl })
+                    .mapNotNull { extractXtreamStreamIdFromUrl(it) }
+                    .distinct()
+            } else {
+                xtCreds = null
+                candidateIds = emptyList()
+            }
+        } else {
+            xtCreds = null
+            candidateIds = emptyList()
+        }
+
+        if (xtCreds != null && candidateIds.isNotEmpty()) {
+            val (srv, usr, pwd) = xtCreds
             for (sid in candidateIds) {
                 val table = runCatching {
-                    XtreamClient.fetchSimpleDataTable(
-                        SessionStore.xtreamServer,
-                        SessionStore.xtreamUser,
-                        SessionStore.xtreamPass,
-                        sid
-                    )
+                    XtreamClient.fetchSimpleDataTable(srv, usr, pwd, sid)
                 }.getOrDefault(emptyList())
                 if (table.isNotEmpty()) {
                     combined.addAll(table)
                     break
                 }
                 val shortList = runCatching {
-                    XtreamClient.fetchShortEpg(
-                        SessionStore.xtreamServer,
-                        SessionStore.xtreamUser,
-                        SessionStore.xtreamPass,
-                        sid
-                    )
+                    XtreamClient.fetchShortEpg(srv, usr, pwd, sid)
                 }.getOrDefault(emptyList())
                 if (shortList.isNotEmpty()) {
                     combined.addAll(shortList)
                     break
                 }
             }
-            if (combined.isEmpty()) {
-                val base = SessionStore.xtreamServer.trimEnd('/')
-                val xmlUrl = "$base/xmltv.php?username=${SessionStore.xtreamUser}&password=${SessionStore.xtreamPass}"
-                val idx = loadXmltvIndexIfNeeded(currentSourceKey(), listOf(xmlUrl))
+        }
+
+        if (combined.isEmpty()) {
+            val xmlUrls = resolveXmltvUrls()
+            if (xmlUrls.isNotEmpty()) {
+                val idx = loadXmltvIndexIfNeeded(currentSourceKey(), xmlUrls)
                 idx?.findForChannel(channel.epgId, channel.name)?.let { combined.addAll(it) }
             }
-        } else if (m3uEpgUrls.isNotEmpty()) {
-            val idx = loadXmltvIndexIfNeeded(currentSourceKey(), m3uEpgUrls)
-            idx?.findForChannel(channel.epgId, channel.name)?.let { combined.addAll(it) }
         }
 
         val normalized = combined
