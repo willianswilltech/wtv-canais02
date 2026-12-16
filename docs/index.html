@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WTV CANAIS · Painel de Listas por MAC</title>
+  <style>
+    :root {
+      --bg: #08090e;
+      --card: #121520;
+      --card-2: #181c2b;
+      --border: #262c42;
+      --text: #f3f5fa;
+      --muted: #98a2b8;
+      --accent: #e51946;
+      --accent-hover: #ff2c5b;
+      --ok: #22c55e;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top right, #260b16 0%, var(--bg) 45%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 24px 18px 48px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 22px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-dot {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #e51946, #ff567d);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 16px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 20px;
+      letter-spacing: 0.4px;
+    }
+    .brand span {
+      display: block;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .pill {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .pill b { color: var(--text); }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.05fr 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 860px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.35);
+    }
+    .card h2 {
+      margin: 0 0 6px;
+      font-size: 17px;
+    }
+    .sub {
+      margin: 0 0 16px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    label {
+      display: block;
+      font-size: 12.5px;
+      color: #c7d0e2;
+      font-weight: 600;
+      margin: 12px 0 6px;
+    }
+    input, textarea {
+      width: 100%;
+      background: #0b0d14;
+      border: 1px solid #2b324a;
+      color: var(--text);
+      border-radius: 10px;
+      padding: 11px 12px;
+      font-size: 14px;
+      outline: none;
+    }
+    input:focus, textarea:focus {
+      border-color: var(--accent);
+    }
+    .mono {
+      font-family: Consolas, 'Courier New', monospace;
+      letter-spacing: 1px;
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 9px;
+      padding: 8px 12px;
+      font-size: 13px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .tab-btn.active {
+      background: rgba(229, 25, 70, 0.16);
+      border-color: var(--accent);
+      color: var(--text);
+    }
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: 0.15s ease;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      width: 100%;
+      margin-top: 16px;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-ghost {
+      background: var(--card-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-sm {
+      padding: 7px 10px;
+      font-size: 12px;
+      border-radius: 8px;
+    }
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.14);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.4);
+    }
+    .alert {
+      border-radius: 10px;
+      padding: 11px 13px;
+      font-size: 13px;
+      margin-top: 12px;
+      display: none;
+      line-height: 1.45;
+      word-break: break-word;
+    }
+    .alert.ok {
+      display: block;
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(34, 197, 94, 0.45);
+      color: #bbf7d0;
+    }
+    .alert.err {
+      display: block;
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fecaca;
+    }
+    .mac-preview {
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .mac-preview b { color: #ff6b8b; }
+    .list-item {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+    .list-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .mac-badge {
+      font-family: Consolas, monospace;
+      font-size: 14px;
+      font-weight: 700;
+      color: #ff6b8b;
+    }
+    .list-meta {
+      margin-top: 6px;
+      font-size: 12.5px;
+      color: var(--muted);
+      word-break: break-all;
+    }
+    .list-actions {
+      display: flex;
+      gap: 6px;
+      margin-top: 10px;
+      flex-wrap: wrap;
+    }
+    .auth-box {
+      margin-bottom: 18px;
+    }
+    .hidden { display: none !important; }
+    a { color: #ff7997; }
+    .hint-box {
+      background: #0e111b;
+      border: 1px dashed #323b59;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-top: 10px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="brand-dot">W</div>
+        <div>
+          <h1>WTV CANAIS · Painel do Revendedor</h1>
+          <span>Envie e gerencie listas M3U / Xtream pelo Código MAC dos clientes</span>
+        </div>
+      </div>
+      <div class="pill" id="otaPill">Versão OTA: <b>carregando…</b></div>
+    </header>
+
+    <!-- Conexão com GitHub -->
+    <div class="card auth-box" id="authCard">
+      <div class="row" style="justify-content: space-between; flex-wrap: wrap;">
+        <div>
+          <h2>Conexão do Painel (GitHub)</h2>
+          <p class="sub" style="margin-bottom: 0;">O token fica salvo apenas no seu navegador para salvar arquivos em <code>dist/mac/</code>.</p>
+        </div>
+        <button class="btn btn-ghost btn-sm hidden" id="logoutBtn" type="button">Trocar / Limpar Token</button>
+      </div>
+
+      <div id="authForm">
+        <div class="row" style="flex-wrap: wrap; margin-top: 10px;">
+          <div style="flex: 1; min-width: 220px;">
+            <label for="tokenInput">GitHub Personal Access Token (PAT)</label>
+            <input id="tokenInput" type="password" placeholder="ghp_... ou github_pat_..." />
+          </div>
+          <div style="width: 240px;">
+            <label for="repoInput">Repositório (dono/nome)</label>
+            <input id="repoInput" type="text" value="willianswilltech/wtv-canais02" />
+          </div>
+        </div>
+        <div class="row" style="margin-top: 10px; justify-content: space-between; flex-wrap: wrap;">
+          <label style="display:flex; align-items:center; gap:8px; margin:0; font-weight:400;">
+            <input id="rememberCheck" type="checkbox" checked style="width:auto;" />
+            Salvar token neste navegador
+          </label>
+          <button class="btn btn-primary" id="connectBtn" type="button" style="width:auto; margin-top:0; padding:10px 20px;">
+            Conectar Painel
+          </button>
+        </div>
+        <div class="hint-box">
+          Como gerar um token em 30 segundos: abra <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub Fine-grained Tokens</a>, selecione apenas o repositório <b>wtv-canais02</b> e em <b>Repository permissions → Contents</b> marque <b>Read and write</b>.
+        </div>
+      </div>
+      <div id="authAlert" class="alert"></div>
+    </div>
+
+    <div class="grid">
+      <!-- Formulário de envio por MAC -->
+      <div class="card">
+        <h2>Enviar / Atualizar Lista por Código MAC</h2>
+        <p class="sub">Digite o Código MAC que aparece na tela inicial do aplicativo do cliente.</p>
+
+        <label for="macInput">Código MAC do aparelho</label>
+        <input id="macInput" class="mono" type="text" placeholder="Ex.: 4E:8A:1F:C3:90:2B" maxlength="24" />
+        <div class="mac-preview" id="macPreview">Arquivo destino: <b>dist/mac/...json</b></div>
+
+        <label for="clientNoteInput">Nome do cliente / observação (opcional)</label>
+        <input id="clientNoteInput" type="text" placeholder="Ex.: João Silva · TV Sala" />
+
+        <label for="brandInput">Nome da marca no app (opcional)</label>
+        <input id="brandInput" type="text" placeholder="Padrão: WTV CANAIS" />
+
+        <label>Tipo de lista a enviar</label>
+        <div class="tabs">
+          <button type="button" class="tab-btn active" data-mode="m3u_url">Link M3U / M3U8</button>
+          <button type="button" class="tab-btn" data-mode="m3u_text">Colar Texto M3U</button>
+          <button type="button" class="tab-btn" data-mode="xtream">Xtream Codes</button>
+        </div>
+
+        <div id="mode_m3u_url">
+          <label for="m3uUrlInput">URL da Lista M3U</label>
+          <input id="m3uUrlInput" type="url" placeholder="https://servidor.com/get.php?username=...&type=m3u_plus" />
+        </div>
+
+        <div id="mode_m3u_text" class="hidden">
+          <label for="m3uTextInput">Conteúdo M3U (#EXTM3U)</label>
+          <textarea id="m3uTextInput" rows="5" placeholder="#EXTM3U&#10;#EXTINF:-1,Globo SP&#10;https://..."></textarea>
+        </div>
+
+        <div id="mode_xtream" class="hidden">
+          <label for="xtServerInput">Servidor Xtream</label>
+          <input id="xtServerInput" type="url" placeholder="http://servidor.com:8080" />
+          <label for="xtUserInput">Usuário</label>
+          <input id="xtUserInput" type="text" />
+          <label for="xtPassInput">Senha</label>
+          <input id="xtPassInput" type="text" />
+        </div>
+
+        <button class="btn btn-primary" id="saveMacBtn" type="button">Salvar e Enviar Lista para este MAC</button>
+        <div id="formAlert" class="alert"></div>
+      </div>
+
+      <!-- Lista de MACs cadastrados -->
+      <div class="card">
+        <div class="row" style="justify-content: space-between; margin-bottom: 6px;">
+          <h2 style="margin:0;">Aparelhos Cadastrados</h2>
+          <button class="btn btn-ghost btn-sm" id="refreshBtn" type="button">Atualizar Lista</button>
+        </div>
+        <p class="sub">Listas ativas em <code>dist/mac/</code> prontas para o app carregar automaticamente.</p>
+        <input id="searchMacInput" type="text" placeholder="Filtrar por MAC ou nome do cliente…" style="margin-bottom: 12px;" />
+        <div id="macListContainer">
+          <div class="sub">Conecte o token acima para visualizar e gerenciar os aparelhos.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_TOKEN = 'wtv_panel_gh_token';
+    const STORAGE_REPO = 'wtv_panel_gh_repo';
+
+    let currentMode = 'm3u_url';
+    let loadedItems = [];
+
+    const tokenInput = document.getElementById('tokenInput');
+    const repoInput = document.getElementById('repoInput');
+    const rememberCheck = document.getElementById('rememberCheck');
+    const connectBtn = document.getElementById('connectBtn');
+    const logoutBtn = document.getElementById('logoutBtn');
+    const authForm = document.getElementById('authForm');
+    const authAlert = document.getElementById('authAlert');
+
+    const macInput = document.getElementById('macInput');
+    const macPreview = document.getElementById('macPreview');
+    const clientNoteInput = document.getElementById('clientNoteInput');
+    const brandInput = document.getElementById('brandInput');
+    const m3uUrlInput = document.getElementById('m3uUrlInput');
+    const m3uTextInput = document.getElementById('m3uTextInput');
+    const xtServerInput = document.getElementById('xtServerInput');
+    const xtUserInput = document.getElementById('xtUserInput');
+    const xtPassInput = document.getElementById('xtPassInput');
+    const saveMacBtn = document.getElementById('saveMacBtn');
+    const formAlert = document.getElementById('formAlert');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const searchMacInput = document.getElementById('searchMacInput');
+    const macListContainer = document.getElementById('macListContainer');
+    const otaPill = document.getElementById('otaPill');
+
+    function normalizeMac(raw) {
+      return (raw || '').replace(/[^0-9a-fA-F]/g, '').toLowerCase();
+    }
+
+    function formatMacColon(hex) {
+      if (hex.length !== 12) return (hex || '').toUpperCase();
+      return hex.match(/.{1,2}/g).join(':').toUpperCase();
+    }
+
+    function utf8ToBase64(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = '';
+      bytes.forEach(b => bin += String.fromCharCode(b));
+      return btoa(bin);
+    }
+
+    function base64ToUtf8(b64) {
+      const bin = atob(b64.replace(/\s/g, ''));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    }
+
+    function showAlert(el, ok, msg) {
+      el.className = 'alert ' + (ok ? 'ok' : 'err');
+      el.innerHTML = msg;
+    }
+
+    function clearAlert(el) {
+      el.className = 'alert';
+      el.innerHTML = '';
+    }
+
+    function getRepo() {
+      return (repoInput.value || 'willianswilltech/wtv-canais02').trim();
+    }
+
+    function getToken() {
+      return (tokenInput.value || sessionStorage.getItem(STORAGE_TOKEN) || localStorage.getItem(STORAGE_TOKEN) || '').trim();
+    }
+
+    async function ghFetch(path, options = {}) {
+      const token = getToken();
+      if (!token) throw new Error('Informe o Token do GitHub primeiro.');
+      const repo = getRepo();
+      const resp = await fetch(`https://api.github.com/repos/${repo}/${path}`, {
+        ...options,
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Accept': 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+          ...(options.headers || {})
+        }
+      });
+      const text = await resp.text();
+      let json = null;
+      try { json = text ? JSON.parse(text) : null; } catch {}
+      if (!resp.ok) {
+        const msg = json?.message || `Erro HTTP ${resp.status}`;
+        const err = new Error(msg);
+        err.status = resp.status;
+        throw err;
+      }
+      return json;
+    }
+
+    async function loadOtaVersionBadge() {
+      try {
+        const repo = getRepo();
+        const r = await fetch(`https://raw.githubusercontent.com/${repo}/main/dist/update/version.json?t=${Date.now()}`);
+        if (!r.ok) throw new Error();
+        const data = await r.json();
+        otaPill.innerHTML = `Versão OTA: <b>v${data.versionName} (${data.versionCode})</b>`;
+      } catch {
+        otaPill.innerHTML = `Versão OTA: <b>indisponível</b>`;
+      }
+    }
+
+    macInput.addEventListener('input', () => {
+      const hex = normalizeMac(macInput.value);
+      if (hex.length === 12) {
+        macPreview.innerHTML = `MAC válido: <b>${formatMacColon(hex)}</b> → <code>dist/mac/${hex}.json</code>`;
+      } else {
+        macPreview.innerHTML = `Digite os 12 dígitos hexadecimais do MAC (${hex.length}/12).`;
+      }
+    });
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentMode = btn.dataset.mode;
+        ['m3u_url', 'm3u_text', 'xtream'].forEach(m => {
+          document.getElementById(`mode_${m}`).classList.toggle('hidden', m !== currentMode);
+        });
+      });
+    });
+
+    connectBtn.addEventListener('click', async () => {
+      clearAlert(authAlert);
+      const token = tokenInput.value.trim();
+      const repo = getRepo();
+      if (!token) {
+        showAlert(authAlert, false, 'Cole seu GitHub Token para conectar.');
+        return;
+      }
+      connectBtn.disabled = true;
+      connectBtn.textContent = 'Conectando…';
+      try {
+        await ghFetch('');
+        localStorage.setItem(STORAGE_REPO, repo);
+        sessionStorage.setItem(STORAGE_TOKEN, token);
+        if (rememberCheck.checked) {
+          localStorage.setItem(STORAGE_TOKEN, token);
+        } else {
+          localStorage.removeItem(STORAGE_TOKEN);
+        }
+        authForm.classList.add('hidden');
+        logoutBtn.classList.remove('hidden');
+        showAlert(authAlert, true, `Conectado ao repositório <b>${repo}</b>.`);
+        await loadMacList();
+      } catch (e) {
+        showAlert(authAlert, false, `Falha ao conectar: ${e.message}`);
+      } finally {
+        connectBtn.disabled = false;
+        connectBtn.textContent = 'Conectar Painel';
+      }
+    });
+
+    logoutBtn.addEventListener('click', () => {
+      localStorage.removeItem(STORAGE_TOKEN);
+      sessionStorage.removeItem(STORAGE_TOKEN);
+      tokenInput.value = '';
+      authForm.classList.remove('hidden');
+      logoutBtn.classList.add('hidden');
+      clearAlert(authAlert);
+      macListContainer.innerHTML = '<div class="sub">Token removido. Conecte novamente para gerenciar.</div>';
+    });
+
+    saveMacBtn.addEventListener('click', async () => {
+      clearAlert(formAlert);
+      const hex = normalizeMac(macInput.value);
+      if (hex.length !== 12) {
+        showAlert(formAlert, false, 'Código MAC inválido. Informe os 12 caracteres (ex.: 4E:8A:1F:C3:90:2B).');
+        return;
+      }
+
+      const payload = {};
+      const note = clientNoteInput.value.trim();
+      const brand = brandInput.value.trim();
+      if (note) payload.clientNote = note;
+      if (brand) payload.brandName = brand;
+
+      if (currentMode === 'm3u_url') {
+        const u = m3uUrlInput.value.trim();
+        if (!u) { showAlert(formAlert, false, 'Informe o link M3U do cliente.'); return; }
+        payload.m3uUrl = u;
+      } else if (currentMode === 'm3u_text') {
+        const t = m3uTextInput.value.trim();
+        if (!t) { showAlert(formAlert, false, 'Cole o conteúdo M3U.'); return; }
+        payload.m3uText = t;
+      } else {
+        const s = xtServerInput.value.trim();
+        const u = xtUserInput.value.trim();
+        const p = xtPassInput.value;
+        if (!s || !u) { showAlert(formAlert, false, 'Preencha servidor e usuário Xtream.'); return; }
+        payload.xtreamServer = s;
+        payload.xtreamUser = u;
+        payload.xtreamPass = p;
+      }
+
+      saveMacBtn.disabled = true;
+      saveMacBtn.textContent = 'Salvando no GitHub…';
+      try {
+        const filePath = `dist/mac/${hex}.json`;
+        let existingSha = null;
+        try {
+          const existing = await ghFetch(`contents/${filePath}?ref=main`);
+          existingSha = existing.sha;
+        } catch (err) {
+          if (err.status !== 404) throw err;
+        }
+
+        const contentJson = JSON.stringify(payload, null, 2) + '\n';
+        const body = {
+          message: `Atualiza lista do MAC ${formatMacColon(hex)}`,
+          content: utf8ToBase64(contentJson),
+          branch: 'main'
+        };
+        if (existingSha) body.sha = existingSha;
+
+        await ghFetch(`contents/${filePath}`, {
+          method: 'PUT',
+          body: JSON.stringify(body)
+        });
+
+        const rawUrl = `https://raw.githubusercontent.com/${getRepo()}/main/${filePath}`;
+        showAlert(
+          formAlert,
+          true,
+          `Lista salva para o MAC <b>${formatMacColon(hex)}</b>!<br>O app do cliente já pode carregar automaticamente.<br><a href="${rawUrl}" target="_blank" rel="noopener">Ver JSON publicado</a>`
+        );
+        await loadMacList();
+      } catch (e) {
+        showAlert(formAlert, false, `Erro ao salvar: ${e.message}`);
+      } finally {
+        saveMacBtn.disabled = false;
+        saveMacBtn.textContent = 'Salvar e Enviar Lista para este MAC';
+      }
+    });
+
+    async function loadMacList() {
+      if (!getToken()) return;
+      macListContainer.innerHTML = '<div class="sub">Carregando aparelhos cadastrados…</div>';
+      try {
+        const files = await ghFetch(`contents/dist/mac?ref=main`);
+        const jsonFiles = (Array.isArray(files) ? files : []).filter(f => f.name.endsWith('.json'));
+        const detailed = await Promise.all(jsonFiles.map(async f => {
+          try {
+            const detail = await ghFetch(`contents/dist/mac/${f.name}?ref=main`);
+            const parsed = JSON.parse(base64ToUtf8(detail.content));
+            return { name: f.name, hex: f.name.replace('.json', ''), sha: detail.sha, data: parsed };
+          } catch {
+            return { name: f.name, hex: f.name.replace('.json', ''), sha: f.sha, data: {} };
+          }
+        }));
+        loadedItems = detailed;
+        renderMacList();
+      } catch (e) {
+        if (e.status === 404) {
+          loadedItems = [];
+          renderMacList();
+        } else {
+          macListContainer.innerHTML = `<div class="alert err">Erro ao listar MACs: ${e.message}</div>`;
+        }
+      }
+    }
+
+    function renderMacList() {
+      const q = (searchMacInput.value || '').trim().toLowerCase();
+      const filtered = loadedItems.filter(item => {
+        const colon = formatMacColon(item.hex).toLowerCase();
+        const note = (item.data.clientNote || '').toLowerCase();
+        return !q || item.hex.includes(q) || colon.includes(q) || note.includes(q);
+      });
+
+      if (filtered.length === 0) {
+        macListContainer.innerHTML = '<div class="sub">Nenhum aparelho cadastrado ainda.</div>';
+        return;
+      }
+
+      macListContainer.innerHTML = '';
+      filtered.forEach(item => {
+        const colon = formatMacColon(item.hex);
+        const d = item.data || {};
+        const sourceSummary = d.m3uUrl
+          ? `M3U URL: ${d.m3uUrl}`
+          : d.xtreamServer
+            ? `Xtream: ${d.xtreamServer} (${d.xtreamUser || ''})`
+            : d.m3uText
+              ? `Texto M3U (${d.m3uText.length} caracteres)`
+              : 'Sem fonte';
+
+        const card = document.createElement('div');
+        card.className = 'list-item';
+        card.innerHTML = `
+          <div class="list-head">
+            <span class="mac-badge">${colon}</span>
+            <span style="font-size:12px; color:var(--muted);">${d.clientNote || d.brandName || ''}</span>
+          </div>
+          <div class="list-meta">${escapeHtml(sourceSummary)}</div>
+          <div class="list-actions">
+            <button class="btn btn-ghost btn-sm" data-act="edit">Editar</button>
+            <button class="btn btn-ghost btn-sm" data-act="copy">Copiar MAC</button>
+            <button class="btn btn-danger btn-sm" data-act="del">Excluir</button>
+          </div>
+        `;
+
+        card.querySelector('[data-act="edit"]').onclick = () => {
+          macInput.value = colon;
+          macInput.dispatchEvent(new Event('input'));
+          clientNoteInput.value = d.clientNote || '';
+          brandInput.value = d.brandName || '';
+          if (d.m3uUrl) {
+            document.querySelector('[data-mode="m3u_url"]').click();
+            m3uUrlInput.value = d.m3uUrl;
+          } else if (d.m3uText) {
+            document.querySelector('[data-mode="m3u_text"]').click();
+            m3uTextInput.value = d.m3uText;
+          } else if (d.xtreamServer) {
+            document.querySelector('[data-mode="xtream"]').click();
+            xtServerInput.value = d.xtreamServer || '';
+            xtUserInput.value = d.xtreamUser || '';
+            xtPassInput.value = d.xtreamPass || '';
+          }
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+
+        card.querySelector('[data-act="copy"]').onclick = async () => {
+          await navigator.clipboard.writeText(colon);
+          showAlert(formAlert, true, `MAC <b>${colon}</b> copiado.`);
+        };
+
+        card.querySelector('[data-act="del"]').onclick = async () => {
+          if (!confirm(`Remover a lista do MAC ${colon}?`)) return;
+          try {
+            await ghFetch(`contents/dist/mac/${item.name}`, {
+              method: 'DELETE',
+              body: JSON.stringify({
+                message: `Remove lista do MAC ${colon}`,
+                sha: item.sha,
+                branch: 'main'
+              })
+            });
+            showAlert(formAlert, true, `MAC <b>${colon}</b> removido.`);
+            await loadMacList();
+          } catch (e) {
+            showAlert(formAlert, false, `Erro ao remover: ${e.message}`);
+          }
+        };
+
+        macListContainer.appendChild(card);
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    refreshBtn.addEventListener('click', loadMacList);
+    searchMacInput.addEventListener('input', renderMacList);
+
+    // Init
+    (function init() {
+      const savedRepo = localStorage.getItem(STORAGE_REPO);
+      if (savedRepo) repoInput.value = savedRepo;
+      loadOtaVersionBadge();
+
+      const savedToken = localStorage.getItem(STORAGE_TOKEN) || sessionStorage.getItem(STORAGE_TOKEN);
+      if (savedToken) {
+        tokenInput.value = savedToken;
+        connectBtn.click();
+      }
+    })();
+  </script>
+</body>
+</html>
