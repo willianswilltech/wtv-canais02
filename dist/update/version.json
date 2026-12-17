@@ -1,8 +1,8 @@
 {
-  "versionCode": 137,
-  "versionName": "2.4.27",
-  "apkUrl": "https://raw.githubusercontent.com/willianswilltech/wtv-canais02/main/dist/update/WTV-CANAIS-v2.4.27.apk",
-  "notes": "Categorias mais largas sem corte, EPG automatico ao rolar a lista e timeout XMLTV ampliado",
+  "versionCode": 138,
+  "versionName": "2.4.28",
+  "apkUrl": "https://raw.githubusercontent.com/willianswilltech/wtv-canais02/main/dist/update/WTV-CANAIS-v2.4.28.apk",
+  "notes": "Carrossel de sugestoes de filmes recem-lancados na tela inicial com botao dedicado para assistir",
   "mandatory": false,
-  "sha256": "f4917243e138a939310ba47ceb8facf9a992f9658fdb07f562f4710b7dc05700"
+  "sha256": "7b7b7bc0b1364976f7b2e80f3bc6625e7f0f86d7c57f7219d39a1ae5c1a99aed"
 }

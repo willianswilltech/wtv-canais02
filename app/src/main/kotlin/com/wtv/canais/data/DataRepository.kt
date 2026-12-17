@@ -648,4 +648,47 @@ object DataRepository {
     fun getMovies(): List<VodItem> = vods.filter { !it.isSeries }
     fun getSeries(): List<VodItem> = vods.filter { it.isSeries }
     fun getKidsItems(): List<VodItem> = vods.filter { it.isKids }
+
+    fun getRecentReleaseMovies(limit: Int = 10): List<VodItem> = selectRecentReleaseMovies(vods, limit)
+
+    internal fun selectRecentReleaseMovies(items: List<VodItem>, limit: Int = 10): List<VodItem> {
+        val yearRegex = Regex("""\b(20[0-3]\d|19[89]\d)\b""")
+        fun isAdultVod(v: VodItem): Boolean {
+            val c = v.categoryName
+            return c.contains("adult", true) || c.contains("+18") || c.contains("xxx", true) || v.title.contains("+18")
+        }
+        fun extractYear(v: VodItem): Int {
+            val direct = v.year.trim().take(4).toIntOrNull()
+            if (direct != null && direct in 1950..2035) return direct
+            val fromTitle = yearRegex.findAll(v.title).lastOrNull()?.value?.toIntOrNull()
+            if (fromTitle != null) return fromTitle
+            return yearRegex.findAll(v.categoryName).lastOrNull()?.value?.toIntOrNull() ?: 0
+        }
+        fun isLaunchCategory(v: VodItem): Boolean {
+            val c = v.categoryName
+            return c.contains("lançament", true) ||
+                c.contains("lancament", true) ||
+                c.contains("recém", true) ||
+                c.contains("recem", true) ||
+                c.contains("estreia", true) ||
+                c.contains("novidad", true) ||
+                c.contains("cinema", true) ||
+                c.contains("2025") ||
+                c.contains("2026")
+        }
+        val normalizedSeen = HashSet<String>()
+        return items.asSequence()
+            .filter { !it.isSeries && it.title.isNotBlank() && !isAdultVod(it) }
+            .sortedWith(
+                compareByDescending<VodItem> { if (isLaunchCategory(it)) 1 else 0 }
+                    .thenByDescending { extractYear(it) }
+                    .thenByDescending { if (it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank()) 1 else 0 }
+            )
+            .filter { v ->
+                val norm = v.title.lowercase().replace(Regex("""[^a-z0-9]"""), "")
+                norm.isNotBlank() && normalizedSeen.add(norm)
+            }
+            .take(limit)
+            .toList()
+    }
 }

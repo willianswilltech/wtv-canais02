@@ -67,6 +67,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_TAB = "extra_tab"
         const val EXTRA_CHANNEL_ID = "extra_channel_id"
+        private const val HERO_ROTATE_MS = 6500L
     }
 
     private lateinit var navBar: NavBarController
@@ -117,6 +118,9 @@ class MainActivity : AppCompatActivity() {
     private var currentEpg: List<EpgProgram> = emptyList()
     private var guidePreviewChannel: Channel? = null
     private var epgPreviewJob: Job? = null
+    private var heroSuggestions: List<VodItem> = emptyList()
+    private var heroSuggestionIndex = 0
+    private var heroEnrichJob: Job? = null
     private var unlockedAdultCats = mutableSetOf<String>()
     private var selectedLeagueFilter = "Todos os esportes"
     private var lastHomeCountsKey = ""
@@ -165,6 +169,15 @@ class MainActivity : AppCompatActivity() {
         override fun run() {
             if (activeTab == NavTabId.LIVE) refreshAllEpgUi()
             handler.postDelayed(this, 30_000L)
+        }
+    }
+    private val heroCarouselRunnable = object : Runnable {
+        override fun run() {
+            if (!isFinishing && !isDestroyed && activeTab == NavTabId.HOME && heroSuggestions.size > 1) {
+                val nextIdx = (heroSuggestionIndex + 1) % heroSuggestions.size
+                showHeroSuggestion(nextIdx, animate = true)
+                handler.postDelayed(this, HERO_ROTATE_MS)
+            }
         }
     }
     private val adaptiveMonitorRunnable = object : Runnable {
@@ -226,6 +239,7 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         handler.removeCallbacks(adaptiveMonitorRunnable)
         handler.removeCallbacks(epgTickerRunnable)
+        handler.removeCallbacks(heroCarouselRunnable)
         player?.pause()
     }
 
@@ -233,9 +247,11 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
         DataRepository.removeCatalogListener(catalogListener)
         DataRepository.removeEpgListener(epgListener)
+        heroEnrichJob?.cancel()
         handler.removeCallbacks(hideOsdRunnable)
         handler.removeCallbacks(adaptiveMonitorRunnable)
         handler.removeCallbacks(epgTickerRunnable)
+        handler.removeCallbacks(heroCarouselRunnable)
         navBar.release()
         player?.release()
         player = null
@@ -427,6 +443,7 @@ class MainActivity : AppCompatActivity() {
                 buildHomeContent()
             }
             NavTabId.LIVE -> {
+                handler.removeCallbacks(heroCarouselRunnable)
                 homeScroll.visibility = View.GONE
                 sportsPanel.visibility = View.GONE
                 if (openDrawer) {
@@ -448,6 +465,7 @@ class MainActivity : AppCompatActivity() {
                 refreshChannelList()
             }
             NavTabId.SPORTS -> {
+                handler.removeCallbacks(heroCarouselRunnable)
                 navBarRoot.visibility = View.VISIBLE
                 homeScroll.visibility = View.GONE
                 liveDrawer.visibility = View.GONE
@@ -483,7 +501,8 @@ class MainActivity : AppCompatActivity() {
 
     // region HOME
     private fun buildHomeContent() {
-        val heroVod = DataRepository.vods.firstOrNull()
+        val recentMovies = DataRepository.getRecentReleaseMovies(limit = 10)
+        heroSuggestions = recentMovies
         val heroCh = DataRepository.channels.firstOrNull()
         val moviesList = DataRepository.getMovies()
         val seriesList = DataRepository.getSeries()
@@ -493,25 +512,28 @@ class MainActivity : AppCompatActivity() {
         val heroDesc = findViewById<TextView>(R.id.hero_desc)
         val heroBackdrop = findViewById<ImageView>(R.id.hero_backdrop)
         val heroBadge = findViewById<TextView>(R.id.hero_badge)
+        val heroWatchBtn = findViewById<TextView>(R.id.hero_watch_btn)
+        val heroPoster = findViewById<ImageView>(R.id.hero_poster)
+        val heroControls = findViewById<View>(R.id.hero_controls_row)
 
-        if (heroVod != null) {
-            heroBadge.text = "★ DESTAQUE"
-            heroTitle.text = heroVod.title
-            heroMeta.text = "${heroVod.year} · ${heroVod.genre} · ${heroVod.duration}"
-            heroDesc.text = heroVod.synopsis
-            Glide.with(this).load(heroVod.backdropUrl).into(heroBackdrop)
-            findViewById<View>(R.id.hero_watch_btn).setOnClickListener {
-                val i = Intent(this, VodActivity::class.java)
-                i.putExtra(VodActivity.EXTRA_VOD_ID, heroVod.id)
-                i.putExtra(VodActivity.EXTRA_IS_SERIES, heroVod.isSeries)
-                startActivity(i)
-            }
+        if (heroSuggestions.isNotEmpty()) {
+            heroSuggestionIndex = heroSuggestionIndex.coerceIn(0, heroSuggestions.lastIndex)
+            heroControls.visibility = if (heroSuggestions.size > 1) View.VISIBLE else View.GONE
+            findViewById<View>(R.id.hero_prev_btn).setOnClickListener { stepHeroSuggestion(-1) }
+            findViewById<View>(R.id.hero_next_btn).setOnClickListener { stepHeroSuggestion(1) }
+            showHeroSuggestion(heroSuggestionIndex, animate = false)
+            scheduleHeroCarousel()
         } else if (heroCh != null) {
+            handler.removeCallbacks(heroCarouselRunnable)
+            heroPoster.visibility = View.GONE
+            heroControls.visibility = View.GONE
             heroBadge.text = "● AO VIVO"
             heroTitle.text = heroCh.name
             heroMeta.text = heroCh.categoryName
             heroDesc.text = heroCh.currentShow
-            findViewById<View>(R.id.hero_watch_btn).setOnClickListener {
+            heroBackdrop.setImageDrawable(null)
+            heroWatchBtn.text = "▶  Assistir"
+            heroWatchBtn.setOnClickListener {
                 switchTab(NavTabId.LIVE, openDrawer = false)
                 playChannel(heroCh)
             }
@@ -551,19 +573,21 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val movies = DataRepository.getMovies().take(15)
-        if (movies.isNotEmpty()) {
-            addHomeRow("Filmes em Destaque") { rv ->
-                rv.adapter = HomePosterRowAdapter(movies) { vod ->
-                    val i = Intent(this, VodActivity::class.java)
-                    i.putExtra(VodActivity.EXTRA_VOD_ID, vod.id)
-                    i.putExtra(VodActivity.EXTRA_IS_SERIES, false)
-                    startActivity(i)
-                }
+        val launchRow = DataRepository.getRecentReleaseMovies(limit = 15)
+        if (launchRow.isNotEmpty()) {
+            addHomeRow("Filmes Recém-Lançados") { rv ->
+                rv.adapter = HomePosterRowAdapter(launchRow) { vod -> openMovieFromHero(vod) }
             }
         }
 
-        val series = DataRepository.getSeries().take(15)
+        val movies = moviesList.take(15)
+        if (movies.isNotEmpty()) {
+            addHomeRow("Filmes em Destaque") { rv ->
+                rv.adapter = HomePosterRowAdapter(movies) { vod -> openMovieFromHero(vod) }
+            }
+        }
+
+        val series = seriesList.take(15)
         if (series.isNotEmpty()) {
             addHomeRow("Séries em Alta") { rv ->
                 rv.adapter = HomePosterRowAdapter(series) { vod ->
@@ -574,6 +598,119 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun scheduleHeroCarousel() {
+        handler.removeCallbacks(heroCarouselRunnable)
+        if (activeTab == NavTabId.HOME && heroSuggestions.size > 1) {
+            handler.postDelayed(heroCarouselRunnable, HERO_ROTATE_MS)
+        }
+    }
+
+    private fun stepHeroSuggestion(delta: Int) {
+        val total = heroSuggestions.size
+        if (total <= 1) return
+        val next = (heroSuggestionIndex + delta + total) % total
+        showHeroSuggestion(next, animate = true)
+        scheduleHeroCarousel()
+    }
+
+    private fun showHeroSuggestion(index: Int, animate: Boolean) {
+        val item = heroSuggestions.getOrNull(index) ?: return
+        heroSuggestionIndex = index
+
+        val infoCol = findViewById<View>(R.id.hero_info_col)
+        val heroBadge = findViewById<TextView>(R.id.hero_badge)
+        val heroTitle = findViewById<TextView>(R.id.hero_title)
+        val heroMeta = findViewById<TextView>(R.id.hero_meta)
+        val heroDesc = findViewById<TextView>(R.id.hero_desc)
+        val heroBackdrop = findViewById<ImageView>(R.id.hero_backdrop)
+        val heroPoster = findViewById<ImageView>(R.id.hero_poster)
+        val heroWatchBtn = findViewById<TextView>(R.id.hero_watch_btn)
+        val pageTv = findViewById<TextView>(R.id.hero_page_indicator)
+        val dotsBar = findViewById<LinearLayout>(R.id.hero_dots_bar)
+
+        fun bindViews(vod: VodItem) {
+            heroBadge.text = if (heroSuggestions.size > 1) {
+                "★ RECÉM-LANÇADO · SUGESTÃO ${index + 1}/${heroSuggestions.size}"
+            } else {
+                "★ RECÉM-LANÇADO"
+            }
+            heroTitle.text = vod.title
+            heroMeta.text = listOfNotNull(
+                vod.year.takeIf { it.isNotBlank() },
+                vod.genre.takeIf { it.isNotBlank() },
+                vod.duration.takeIf { it.isNotBlank() },
+                vod.rating.takeIf { it.isNotBlank() }?.let { "★ $it" }
+            ).joinToString(" · ")
+            heroDesc.text = vod.synopsis.ifBlank { "Sugestão de filme recém-lançado para assistir agora." }
+
+            val bgUrl = vod.backdropUrl.ifBlank { vod.posterUrl }
+            if (bgUrl.isNotBlank()) {
+                Glide.with(this).load(bgUrl).into(heroBackdrop)
+            } else {
+                heroBackdrop.setImageDrawable(null)
+            }
+
+            val posterUrl = vod.posterUrl.ifBlank { vod.backdropUrl }
+            if (posterUrl.isNotBlank()) {
+                heroPoster.visibility = View.VISIBLE
+                Glide.with(this).load(posterUrl).placeholder(R.drawable.bg_poster_ph).into(heroPoster)
+            } else {
+                heroPoster.visibility = View.GONE
+            }
+
+            heroWatchBtn.text = "▶  Assistir Filme"
+            heroWatchBtn.setOnClickListener { openMovieFromHero(vod) }
+        }
+
+        if (animate) {
+            infoCol.animate().cancel()
+            infoCol.alpha = 0.25f
+            bindViews(item)
+            infoCol.animate().alpha(1f).setDuration(260L).start()
+        } else {
+            bindViews(item)
+        }
+
+        pageTv.text = "${index + 1} / ${heroSuggestions.size}"
+        dotsBar.removeAllViews()
+        val density = resources.displayMetrics.density
+        heroSuggestions.indices.forEach { dotIdx ->
+            val active = dotIdx == index
+            val dot = View(this).apply {
+                val w = ((if (active) 18 else 7) * density).toInt()
+                val h = (6 * density).toInt()
+                layoutParams = LinearLayout.LayoutParams(w, h).apply {
+                    marginEnd = (4 * density).toInt()
+                }
+                setBackgroundColor(if (active) getColor(R.color.accent) else 0x66FFFFFF)
+                isClickable = true
+                setOnClickListener {
+                    showHeroSuggestion(dotIdx, animate = true)
+                    scheduleHeroCarousel()
+                }
+            }
+            dotsBar.addView(dot)
+        }
+
+        if (item.synopsis == "Disponível no catálogo sob demanda." && item.id.startsWith("xt_vod_")) {
+            heroEnrichJob?.cancel()
+            heroEnrichJob = lifecycleScope.launch {
+                val enriched = DataRepository.getEnrichedVod(item)
+                if (heroSuggestions.getOrNull(heroSuggestionIndex)?.id == enriched.id) {
+                    heroSuggestions = heroSuggestions.map { if (it.id == enriched.id) enriched else it }
+                    heroDesc.text = enriched.synopsis.ifBlank { heroDesc.text }
+                }
+            }
+        }
+    }
+
+    private fun openMovieFromHero(vod: VodItem) {
+        val i = Intent(this, VodActivity::class.java)
+        i.putExtra(VodActivity.EXTRA_VOD_ID, vod.id)
+        i.putExtra(VodActivity.EXTRA_IS_SERIES, false)
+        startActivity(i)
     }
 
     private fun addHomeRow(title: String, configure: (RecyclerView) -> Unit) {

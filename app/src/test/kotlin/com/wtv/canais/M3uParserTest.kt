@@ -2,10 +2,12 @@ package com.wtv.canais
 
 import com.wtv.canais.data.CatalogCache
 import com.wtv.canais.data.ChannelQualityManager
+import com.wtv.canais.data.DataRepository
 import com.wtv.canais.data.DemoCatalog
 import com.wtv.canais.data.M3uParser
 import com.wtv.canais.model.LoadProgress
 import com.wtv.canais.model.QualityTier
+import com.wtv.canais.model.VodItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -141,5 +143,23 @@ class M3uParserTest {
         assertEquals(1, earlyVods)
         assertEquals(20, finalRes.channels.size)
         assertEquals(5, finalRes.vods.size)
+    }
+
+    @Test
+    fun selectsRecentReleaseMoviesExcludingSeriesAndAdult() {
+        val sampleVods = listOf(
+            VodItem("1", "Clássico Antigo", "1998", "Drama", "1h50", "7.0", "Sinopse", "p1", "b1", "u1", "c1", "Drama", isSeries = false),
+            VodItem("2", "Série Nova", "2026", "Ação", "Série", "9.0", "Sinopse", "p2", "b2", "u2", "c2", "Lançamentos", isSeries = true),
+            VodItem("3", "Filme Adulto", "2026", "Adulto", "1h30", "5.0", "Sinopse", "p3", "b3", "u3", "c3", "Adultos +18", isSeries = false),
+            VodItem("4", "Estreia Cinema (2026)", "", "Ação", "2h05", "8.6", "Sinopse", "p4", "b4", "u4", "c4", "Filmes Lançamentos", isSeries = false),
+            VodItem("5", "Novo Sucesso", "2025", "Suspense", "1h55", "8.1", "Sinopse", "p5", "b5", "u5", "c5", "Suspense", isSeries = false),
+            VodItem("6", "Estreia Cinema (2026)", "2026", "Ação", "2h05", "8.6", "Sinopse", "p4", "b4", "u6", "c4", "Filmes Lançamentos", isSeries = false)
+        )
+
+        val picked = DataRepository.selectRecentReleaseMovies(sampleVods, limit = 5)
+        assertEquals(3, picked.size)
+        assertEquals("4", picked[0].id)
+        assertEquals("5", picked[1].id)
+        assertEquals("1", picked[2].id)
     }
 }
